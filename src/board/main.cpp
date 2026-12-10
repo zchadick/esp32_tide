@@ -2,9 +2,10 @@
 //
 // Two tasks:
 //  - the Arduino loop (the UI task) runs LVGL and is the only code that touches LVGL;
-//  - the network task connects to Wi-Fi, sets the clock, and runs the NOAA fetches (TideService).
+//  - the network task connects to Wi-Fi, sets the clock, and runs the NOAA, ETSS and DOH fetches
+//    (TideService).
 // They share a small mailbox under a mutex: a status line, the latest TideState, and whether a fetch
-// is running (the station name turns yellow while loading).
+// is running (the station name turns blue while loading).
 // A double tap on the touchscreen asks the network task to fetch right away (see manual_refresh.h).
 //
 // Serial (115200 baud, UART USB-C port) logs start-up, each fetch, and free memory every minute.
@@ -359,7 +360,7 @@ void setup() {
         Serial.println("Display failed; stopping.");
         return;
     }
-    ui::create(g_chartOptions, appStationName(), g_settings.query.stationID);
+    ui::create(g_chartOptions, appStationName(), g_settings.query.stationID, g_settings.shellfish);
     if (!settingsOk) ui::showStatus("Settings problem: " + g_settingsError);
     // Dark at start-up only after a daily reboot inside the off hours (a cold start shows its status)
     int64_t now = 0;
@@ -383,7 +384,7 @@ void loop() {
     lv_tick_inc(now - lastTick);
     lastTick = now;
 
-    // The station name stays yellow for at least 2 seconds, so a quick fetch is still visible
+    // The station name stays blue for at least 2 seconds, so a quick fetch is still visible
     static uint32_t loadingShownAt = 0;
     const bool loadingNow = g_loading;
     if (loadingNow && !shownLoading) {

@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
 #include "chart_raster.h"
+#include "shellfish.h"
 #include "fonts/fonts.h"
 
 namespace ui {
@@ -72,7 +74,9 @@ const lv_color_t HOUR = lv_color_hex(0x999999);
 const lv_color_t DAY = lv_color_hex(0xcccccc);
 const lv_color_t MSL_LABEL = lv_color_hex(0x777777);
 const lv_color_t NOW_LABEL = lv_color_hex(0xffffff);
-const lv_color_t YELLOW = lv_color_hex(0xffcc00);
+// The oyster warning's colors: the chart's red, and a green to go with it (the mockups, Dec 2026)
+const uint32_t OYSTER_RED = 0xff6b6b, OYSTER_GREEN = 0x7bd88f, OYSTER_YELLOW = 0xffcc00, OYSTER_GRAY = 0x999999;
+constexpr int OYSTER_GAP = 16;  // at least this much space each side of the oyster warning
 
 // A label that changes look once its time has passed
 struct TimedLabel {
@@ -98,6 +102,7 @@ lv_obj_t* g_nowLabel = nullptr;
 lv_obj_t* g_message = nullptr;  // in place of the chart, before the first data
 lv_obj_t* g_status = nullptr;   // bottom line: "(latest update failed)", the old-observations note
 lv_obj_t* g_wifiNotice = nullptr;
+lv_obj_t* g_oyster = nullptr;  // the oyster warning, between the name and the date (colored with recolor)
 
 lv_color_t* g_pixels = nullptr;
 bool g_haveChart = false;
@@ -111,6 +116,14 @@ std::string g_statusText;
 int64_t g_shownMinute = -1;
 int64_t g_overlayMinute = -1;
 bool g_loading = false;
+bool g_oysterOn = false;
+tide::OysterStatus g_oysterStatus;
+std::string g_oysterText;   // with LVGL's recolor marks
+std::string g_oysterPlain;  // without them, for measuring
+int g_dateX = -1;           // the date's left edge, once the clock has been drawn
+std::string g_nameText;     // the name as set: LONG_DOT writes its "..." into the label's own text,
+                            // so the label's text can't be measured once it has been cut
+bool g_headerDirty = true;  // the name, the oyster warning or the date changed: lay out the header again
 
 lv_obj_t* makeLabel(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, const std::string& text = "") {
   lv_obj_t* label = lv_label_create(parent);
@@ -336,6 +349,59 @@ void updateOverlay(int64_t now, bool force) {
   updatePast(now, false);
 }
 
+uint32_t oysterColor(tide::TextColor c) {
+  switch (c) {
+    case tide::TextColor::Red: return OYSTER_RED;
+    case tide::TextColor::Green: return OYSTER_GREEN;
+    case tide::TextColor::Yellow: return OYSTER_YELLOW;
+    default: return OYSTER_GRAY;
+  }
+}
+
+// The oyster warning's text for this moment (it can change without new data: at 24 hours old, and
+// when the Vibrio season starts or ends)
+void refreshOyster(int64_t now) {
+  if (!g_oysterOn) return;
+  std::string text, plain;
+  for (const tide::TextPart& part : tide::oysterMessage(g_oysterStatus, now, g_options.zone)) {
+    char hex[8];
+    snprintf(hex, sizeof hex, "%06X", static_cast<unsigned>(oysterColor(part.color)));
+    text += std::string("#") + hex + " " + part.text + "#";
+    plain += part.text;
+  }
+  if (text == g_oysterText) return;
+  g_oysterText = text;
+  g_oysterPlain = plain;
+  lv_label_set_text(g_oyster, text.c_str());
+  g_headerDirty = true;
+}
+
+void setName(const std::string& name) {
+  if (name == g_nameText) return;
+  g_nameText = name;
+  lv_label_set_text(g_name, name.c_str());
+  g_headerDirty = true;
+}
+
+// The name, then the oyster warning centered in the space left before the date. A long name is cut
+// short (with an ellipsis) to leave the warning room. Without the warning, the name keeps its 520 px.
+void layoutHeader() {
+  if (g_dateX < 0) return;
+  g_headerDirty = false;
+  if (!g_oysterOn) {
+    lv_obj_set_width(g_name, 520);
+    return;
+  }
+  const int natural = textWidth(g_nameText, &font_header) + 1;
+  const int textW = textWidth(g_oysterPlain, &font_small);
+  const int nameW = std::max(0, std::min(natural, g_dateX - OYSTER_GAP - textW - OYSTER_GAP - MARGIN));
+  lv_obj_set_width(g_name, nameW);
+  const int left = MARGIN + nameW + OYSTER_GAP;
+  const int right = g_dateX - OYSTER_GAP;
+  lv_obj_set_pos(g_oyster, static_cast<lv_coord_t>(left + std::max(0, (right - left - textW) / 2)),
+                 static_cast<lv_coord_t>(6 + ascent(&font_header) - ascent(&font_small)));
+}
+
 std::string g_failedText;  // "(latest update failed)" or ""
 
 // The status line: the failed-update marker, then the note about old observations
@@ -348,8 +414,10 @@ void refreshStatusLine(int64_t now) {
 
 }  // namespace
 
-void create(const tide::ChartOptions& options, const std::string& stationName, const std::string& stationID) {
+void create(const tide::ChartOptions& options, const std::string& stationName, const std::string& stationID,
+            bool oysterWarning) {
   g_options = options;
+  g_oysterOn = oysterWarning;
   g_geometry = chartGeometry();
   g_style = rasterStyle();
   g_nameSetting = stationName;
@@ -361,9 +429,10 @@ void create(const tide::ChartOptions& options, const std::string& stationName, c
 
   // Header: station name (MagicMirror's module header: uppercase, grey, with a rule under it),
   // date and time at the right
-  g_name = makeLabel(screen, &font_header, HEADER, upper(!stationName.empty() ? stationName : stationID));
+  g_nameText = upper(!stationName.empty() ? stationName : stationID);
+  g_name = makeLabel(screen, &font_header, HEADER, g_nameText);
   lv_obj_set_pos(g_name, MARGIN, 6);
-  lv_obj_set_width(g_name, 520);
+  lv_obj_set_size(g_name, 520, font_header.line_height);  // one line: a long name ends in "…" (LONG_DOT needs a height)
   lv_label_set_long_mode(g_name, LV_LABEL_LONG_DOT);
   g_time = makeLabel(screen, &font_header, CLOCK);
   lv_obj_align(g_time, LV_ALIGN_TOP_RIGHT, -MARGIN, 6);
@@ -380,6 +449,11 @@ void create(const tide::ChartOptions& options, const std::string& stationName, c
   lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
   lv_obj_set_pos(rule, MARGIN, HEADER_LINE_Y);
   lv_obj_set_size(rule, SCREEN_W - 2 * MARGIN, 1);
+  // The oyster warning (on the date's baseline; placed by layoutHeader)
+  g_oyster = makeLabel(screen, &font_small, DIMMED);
+  lv_label_set_recolor(g_oyster, true);
+  if (!g_oysterOn) lv_obj_add_flag(g_oyster, LV_OBJ_FLAG_HIDDEN);
+  refreshOyster(0);
 
   // The chart: graphics in a canvas (drawn by chart_raster), text on top
   g_pixels = static_cast<lv_color_t*>(malloc(sizeof(lv_color_t) * SCREEN_W * CHART_H));
@@ -425,8 +499,10 @@ void tick(int64_t now) {
     lv_obj_update_layout(g_time);
     // The date sits left of the time, on the same baseline
     const int dateW = textWidth(lv_label_get_text(g_date), &font_small);
-    lv_obj_set_pos(g_date, lv_obj_get_x(g_time) - 12 - dateW,
-                   6 + ascent(&font_header) - ascent(&font_small));
+    g_dateX = lv_obj_get_x(g_time) - 12 - dateW;
+    lv_obj_set_pos(g_date, g_dateX, 6 + ascent(&font_header) - ascent(&font_small));
+    g_headerDirty = true;
+    refreshOyster(now);
     // The colon's cover spans the colon's advance ("15:" less "15"), the label's full height
     const std::string text = lv_label_get_text(g_time);
     const int before = textWidth(text.substr(0, 2), &font_header);
@@ -439,21 +515,25 @@ void tick(int64_t now) {
     if (coverOn) lv_obj_clear_flag(g_colonCover, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(g_colonCover, LV_OBJ_FLAG_HIDDEN);
   }
+  if (g_headerDirty) layoutHeader();
   updateOverlay(now, false);
   refreshStatusLine(now);
 }
 
 void show(const tide::TideState& state, int64_t now) {
+  g_oysterStatus = state.oysters;
+  refreshOyster(now);
+  g_headerDirty = true;
   if (!state.hasData) {
     g_failedText.clear();
-    lv_label_set_text(g_name, headerName(state).c_str());
+    setName(headerName(state));
     showStatus(state.lastFetchFailed ? "Tide data unavailable: " + state.error : "Loading tides\xE2\x80\xA6");
     return;
   }
 
   lv_obj_add_flag(g_message, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(g_canvas, LV_OBJ_FLAG_HIDDEN);
-  lv_label_set_text(g_name, headerName(state).c_str());
+  setName(headerName(state));
   g_failedText = state.lastFetchFailed ? "(latest update failed)" : "";
 
   // Observations and highs/lows for the predictions' window
@@ -492,7 +572,7 @@ void show(const tide::TideState& state, int64_t now) {
 void setLoading(bool on) {
   if (on == g_loading) return;
   g_loading = on;
-  lv_obj_set_style_text_color(g_name, on ? YELLOW : HEADER, 0);
+  lv_obj_set_style_text_color(g_name, on ? BLUE : HEADER, 0);
 }
 
 void showStatus(const std::string& text) {

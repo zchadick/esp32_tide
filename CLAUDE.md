@@ -6,7 +6,9 @@ Guidance for Claude Code when working in this repository.
 
 A standalone NOAA tide chart for the Waveshare ESP32-S3-Touch-LCD-7. The tide logic and the chart
 are ported from the MagicMirror² module [MMM-TideChartSVG](https://github.com/zchadick/MMM-TideChartSVG),
-and its behavior should match that module unless a difference is listed below. The board code
+and its behavior should match that module unless a difference is listed below. One feature is this
+project's own: the optional **oyster warning** in the header, from Washington State's shellfish data
+(see "Oyster warning" below). The board code
 (display, touch, Wi-Fi, night hours, daily reboot) comes from the sister project
 [esp32_ferry](https://github.com/zchadick/esp32_ferry), which brought up the same board.
 
@@ -16,8 +18,8 @@ touch reset (EXIO1), the backlight (EXIO2, on/off only), LCD reset (EXIO3) and S
 The touch version is required for double tap to fetch.
 
 **Scope.** Keep it extremely simple:
-- One station. Settings are compile-time only (`include/config.local.h`); reflashing to change them
-  is fine.
+- One station (and, for the oyster warning, one beach). Settings are compile-time only
+  (`include/config.local.h`); reflashing to change them is fine.
 - The only touch feature is double tap to fetch (with a cooldown), which also wakes the screen
   during its nightly off hours.
 - No setup portal, web server, OTA updates, GPIO LEDs or buttons, or multi-station support.
@@ -37,6 +39,12 @@ The board runs only what the tide chart needs, and sends as little off the devic
   - HTTPS to NOAA's Tides & Currents API (`api.tidesandcurrents.noaa.gov`).
   - HTTPS to the ETSS surge forecast's data files (`slosh.nws.noaa.gov`: a GET for the station list,
     a POST with the station ID), only when `CONFIG_ETSS_THRESHOLD` is set.
+  - HTTPS to the Washington State Department of Health's shellfish data (ArcGIS feature services on
+    `services8.arcgis.com`), only when the shellfish warning is configured: GETs for the configured
+    biotoxin closure zones and beach by ID, and the list of temporary polluted areas (fetched whole
+    and checked on the device), every 6 hours and on double tap; the list of Vibrio advisory areas
+    (also fetched whole and checked on the device) only once after each start. No location or other
+    data is sent.
 
   Anything new that would send data off the device needs the user's approval first.
 - The serial log goes only to the USB cable. Nothing is logged to flash or sent over the network.
@@ -46,12 +54,12 @@ The board runs only what the tide chart needs, and sends as little off the devic
 | Path | What |
 |---|---|
 | `lib/tide_core/` | Tide logic and chart layout, plain C++17 with no hardware code. Unit-tested on the host. |
-| `lib/sim_support/` | Recording names for NOAA and ETSS responses (simulator replay and the tests' stand-in NOAA). |
+| `lib/sim_support/` | Recording names for NOAA, ETSS and DOH responses (simulator replay and the tests' stand-in NOAA). |
 | `src/ui/` | The LVGL screen, shared by the board and the simulator. `src/ui/fonts/` is generated (see below). |
 | `src/sim/` | Desktop simulator: headless LVGL display → PNG, curl or replayed HTTP, `main`. |
 | `src/board/` | Board firmware: `display` (CH422G, RGB panel, LVGL driver), `network` (Wi-Fi, SNTP, HTTPS), `touch` (GT911), `main` (UI loop and network task). |
 | `include/` | `config.example.h` (committed), `config.local.h` (git-ignored), `app_settings.h`, `lv_conf.h`, `noaa_root_ca.h`, `etss_root_ca.h`. |
-| `test/` | Unity tests (`test_*/test_main.cpp`), `fake_noaa.h`, and `fixtures/`: real NOAA responses copied from MMM-TideChartSVG's tests. |
+| `test/` | Unity tests (`test_*/test_main.cpp`), `fake_noaa.h`, and `fixtures/`: real NOAA responses copied from MMM-TideChartSVG's tests, and real DOH responses for Seattle (`doh-*.json`, Dec 10, 2026: zone 91.01 Alki, beach 292 Lincoln Park, all polluted and Vibrio areas). |
 | `tools/readme/` | The README's screen image: `config.h` (Seattle, every feature on) and `make_screen.sh` (builds `env:readme`, replays the fixtures, writes `docs/screen.png`). |
 | `tools/fonts/` | `build.mjs` turns Roboto Condensed and two Font Awesome arrows into LVGL fonts (`npm install && npm run build`). |
 
@@ -64,10 +72,16 @@ The board runs only what the tide chart needs, and sends as little off the devic
 - `subordinate`: `correctPoints` and `modelCurve` (blend by time), as MMM-TideChartSVG.
 - `etss`: the ETSS surge forecast's parsers (station list CSV, station data JSON), `nearestEtssStation`
   and `adjustCurve`, as MMM-TideChartSVG `lib/etss.js`.
+- `shellfish`: the oyster warning (this project's own; see "Oyster warning"): DOH request URLs, the
+  parsers (`parseDohZones`, `parseDohBeach`, `parseDohPolygons`), `locate` (inside / within 100 m /
+  outside a set of polygons), the oyster rules (`oysterBiotoxin`, `oysterClassification`,
+  `assessOysters` → `OysterStatus`), and the header's text (`oysterMessage` → colored `TextPart`s,
+  with the 24-hour expiry and the Vibrio season applied at display time).
 - `tide_service`: the fetch cycles as one polled loop: the startup step (name and offsets), daily
-  predictions (00:01, hourly retry), observations (every `CONFIG_OBSERVATION_INTERVAL_MS`), and
-  the ETSS surge forecast (every 3 h, when a threshold is set; `etssVisible` is decided when ETSS
-  data or new predictions arrive), and `requestRefresh` for the double tap (all three).
+  predictions (00:01, hourly retry), observations (every `CONFIG_OBSERVATION_INTERVAL_MS`), the
+  ETSS surge forecast (every 6 h, when a threshold is set; `etssVisible` is decided when ETSS data or
+  new predictions arrive), the DOH data for the oyster warning (every 6 h, when its settings are set;
+  the Vibrio areas only until they work once per restart; `state().oysters`), and `requestRefresh` for the double tap (all of them).
 - `chart_model`: the port of `lib/chartSvg.js`. Instead of SVG it returns every element's position
   (`Chart`), plus `shownExtremes`, `etssShown`, `overlayState`, `observationNote`. The `Geometry`
   defaults are the module's 400 × 400, which the tests use; `src/ui` passes the screen's.
@@ -76,13 +90,19 @@ The board runs only what the tide chart needs, and sends as little off the devic
   redraw when "now" moves.
 - `screen_schedule`, `manual_refresh`, `wifi_problem`: from esp32_ferry (local time instead of
   Seattle time).
-- `platform.h`: the injected `HttpGet`, `HttpPost` (ETSS only), `Clock` and `Logger`.
+- `platform.h`: the injected `HttpGet`, `HttpPost` (ETSS only), `Clock` and `Logger`. DOH uses GET.
 
 ### The screen (`src/ui/ui.cpp`)
 
 - Header: the station name (MagicMirror's module header: uppercase, grey, rule under it; `*` for a
-  modeled curve), the date and time at the right (the colon blinks each second: a background-colored
-  box covers it in odd seconds, `clockColonShown`).
+  modeled curve; blue while a fetch runs), the date and time at the right (the colon blinks each
+  second: a background-colored box covers it in odd seconds, `clockColonShown`).
+- The oyster warning (when set): one LVGL label with recolor (`#rrggbb text#`), 16 px (`font_small`,
+  the date's size), on the date's baseline, centered between the end of the name and the date with at
+  least 16 px each side (`layoutHeader`). A name too long for both is cut with "…" (the name label
+  has a one-line height, which `LV_LABEL_LONG_DOT` needs). The text is recomputed each minute
+  (`refreshOyster`) and on new data; the header is laid out again only when the name, the text or
+  the date changes.
 - The chart: an `lv_canvas` (800 × 404, buffer in PSRAM) drawn by `chart_raster`, with LVGL labels
   on top for all text. The rotated axis title is drawn into a scratch canvas and rotated by hand
   (LVGL 8 didn't draw a transformed label here).
@@ -113,7 +133,12 @@ settings in the simulator, build with e.g.
 `PLATFORMIO_BUILD_FLAGS="-D CONFIG_MEAN_SEA_LEVEL=6.78 -D CONFIG_EXTREME_LOW=-1.5 -D CONFIG_EXTREME_HIGH=11.6"`.
 The fixtures include ETSS data for Seattle (Nov 21–26, 2026): with
 `-D CONFIG_ETSS_THRESHOLD=0.5`, the Eagle Harbor replay shows the dashed forecast line. The build
-flags override `config.local.h` only for settings it leaves out.
+flags override `config.local.h` only for settings it leaves out. The fixtures' DOH data is for
+Seattle (zone `"91.01"`, beach `292`): with `-D CONFIG_SHELLFISH_ZONES=\"91.01\" -D
+CONFIG_SHELLFISH_BEACH=292` the header shows "Oysters Closed (pollution)"; with other IDs a replay
+shows the yellow or gray text (zones and beaches the recording doesn't have). To see the other
+states, copy the fixtures and edit `doh-zones.json` (`SPECIEDESCRIPTION`) or `doh-beach-292.json`
+(`CLASSIFICATION`); the dates don't matter for DOH data, except the Vibrio note (May–September).
 
 Simulator frames go to `sim_out/` (git-ignored): `latest.png`, `frames/<local time>.png`, and
 `index.html`, a viewer that reloads the latest frame. The chat panel can't show embedded local
@@ -151,24 +176,121 @@ README and CLAUDE.md ("Building and flashing the board"); the same pinned toolch
 - **Settings** are compile-time `#define`s in `config.local.h`. `stationName` is
   `CONFIG_STATION_NAME`; `width`, `height` and `overlayUpdateInterval` aren't settings (the chart
   fills the screen, and the overlay moves once a minute).
-- **ETSS** settings are `CONFIG_ETSS_THRESHOLD` and `CONFIG_ETSS_STATION`.
+- **ETSS** settings are `CONFIG_ETSS_THRESHOLD` and `CONFIG_ETSS_STATION`. ETSS is fetched every
+  6 hours, not the module's 3 (the user's choice, Dec 2026: ETSS runs 4 times a day, and the oyster
+  warning shares the cycle).
 - **Header** also shows the date and time at the right (the board has no other clock).
-- **Loading:** the station name turns yellow while a fetch runs (at least 2 s), in place of the
-  module's "Loading tides…" status after the first data.
-- **Double tap** fetches predictions, observations and the ETSS forecast right away, with a 30 s cooldown (as
-  esp32_ferry).
+- **Loading:** the station name turns blue (the chart curve's #7fa7c9) while a fetch runs (at least
+  2 s), in place of the module's "Loading tides…" status after the first data. It was yellow until
+  Dec 2026; the user moved it to blue because the oyster warning uses yellow for "Check DOH".
+- **Double tap** fetches predictions, observations, the ETSS forecast and the oyster warning's DOH
+  data right away, with a 30 s cooldown (as esp32_ferry).
+- **Oyster warning:** not in the module at all (see "Oyster warning").
 - **Requests** run one after another, not in parallel.
 - **Night hours, daily reboot, Wi-Fi messages and the MAC address notice** come from esp32_ferry.
 - **The now label** steps up or down out of the way of the highs' and lows' labels (`clearTop`); the
   module lets them overlap.
 - **Sizes:** the chart is 800 × 404 with labels at 20 px and lines 1.5× the module's widths.
 
+## Oyster warning
+
+This project's own feature (not in MMM-TideChartSVG), designed with the user in Dec 2026. Code:
+`lib/tide_core/src/shellfish.*` (rules and parsers), `tide_service` (the fetch), `src/ui/ui.cpp`
+(`refreshOyster`, `layoutHeader`), tests in `test/test_shellfish/`. Settings:
+`CONFIG_SHELLFISH_ZONES` (DOH biotoxin ZONEIDs, comma-separated strings of digits and dots) and
+`CONFIG_SHELLFISH_BEACH` (a DOH BEACHID), both or neither (`app_settings.h` stops the build
+otherwise). Without them nothing is fetched and nothing is shown.
+
+### What it shows (the user's decisions)
+
+Text between the station name and the date, 16 px, for **oyster harvest only** (the user narrowed it
+from "shellfish" so every case can be decided):
+
+| Text | Color | When |
+|---|---|---|
+| `Oysters Closed (biotoxin)`, `(pollution)`, `(biotoxin, pollution)` | red `#ff6b6b` | Only when DOH's data is unambiguous: a zone closed for "All Species" or "All Species excluding …" (unless the exclusion names oysters), a species list naming oysters, a beach classified "Closed", or a beach inside a polluted area. **Red wins**: nothing unclear is mentioned next to it. |
+| `Oysters: Check DOH (biotoxin)`, `(pollution)`, `(biotoxin, pollution)` | yellow `#ffcc00` | The board has data but it isn't a clear closed or clear no-warning: "Conditionally Open" (the user's example) or "Unclassified" beaches, any species text or classification not listed here, a configured zone or the beach missing from DOH's answer, a beach without a position, or a beach within 100 m of (but not inside) a polluted area. The reason is always shown. |
+| `No Oyster Warnings` | green `#7bd88f` | Every zone clear for oysters ("None", or a list of only butter clams, varnish clams, geoducks, razor clams, scallops), the beach "Open", not near a polluted area. |
+| `No Oyster Warnings · Vibrio season` | green, gray ` · `, yellow | The same, May 1 – Sep 30 local time, at a beach in or within 100 m of a Vibrio advisory area (the user picked this from mockups over leaving Vibrio out or turning the whole line yellow). |
+| `Oyster Status Unknown` | gray `#999999` | No information: never fetched, or the last successful fetch is over 24 hours old. A failed fetch keeps the last result until then (the user's choice), so one failure never hides a closure. |
+
+The rule of thumb, in the user's words: no information → gray; information the board doesn't
+understand, or that isn't a clear closed or no-warning → yellow. When in doubt, yellow, never green.
+Out of scope by decision: WDFW harvest seasons (not health), other species, other states.
+
+### The data (DOH's ArcGIS feature services)
+
+The Department of Health publishes the data behind its Shellfish Safety Map as public ArcGIS
+feature services: `https://services8.arcgis.com/rGGrs6HCnw87OFOT/ArcGIS/rest/services/<layer>/FeatureServer/0/query`,
+no key, JSON. Each fetch (`fetchShellfish`) is three GETs, all or nothing (one failure keeps the last
+result), plus the Vibrio areas while they haven't worked yet this restart:
+
+| Request | Layer | Size | Used for |
+|---|---|---|---|
+| `where=ZONEID IN ('91.01',…)` | `Biotoxin_Closure_Zones` | < 1 KB | `SPECIEDESCRIPTION` per zone. DOH edits it when closures change (hourly at most). |
+| `where=BEACHID=292` | `Recreational_Shellfish_Beaches` | < 1 KB | `CLASSIFICATION` (pollution) and `Midx`/`Midy` (WGS 84 lon/lat of the beach's midpoint) |
+| `where=1=1`, full detail | `Shellfish_Polluted_Areas_view` | ~19 KB, ~12 areas | temporary pollution closures (sewage spills, …), checked on the board |
+| `where=1=1`, `maxAllowableOffset=0.0002`, 4 decimals | `Vibrio_High_Risk_Area_for_SSmap` | ~127 KB, 28 areas | the Vibrio note, checked on the board. **Once per restart** (see below). |
+
+**The Vibrio areas are fetched once per restart** (the user's design, Dec 2026). They are the one big
+download (~127 KB, then a parse into polygons), they rarely change (last edited 2025), and the board
+restarts every day. So `fetchShellfish` fetches them only while `vibrioKnown_` is false, works out
+`inVibrioArea` for the beach, and keeps only that yes/no (`vibrioArea_`); the response and polygons
+are freed at once (their own scope). Later 6-hour fetches and the double tap don't ask for them. A
+failed Vibrio download doesn't fail the rest: the warning still shows, the Vibrio note stays off, the
+log says "DOH Vibrio areas unavailable, retrying with the next DOH fetch", and the next fetch tries
+again. Without the beach's position (DOH didn't return it) they aren't fetched yet either. The log
+line `DOH Vibrio areas: the beach is in one (kept until the next restart)` marks the one success.
+
+Why it's built this way (all checked against live data, Dec 2026):
+- **No location leaves the board.** ArcGIS could answer "which zone contains this point", but that
+  sends coordinates to Esri. Zones and the beach are asked for by ID; the area layers come whole.
+- **Biotoxins come from the zones, not the beach layer.** The beach layer has biotoxin and WDFW
+  season fields of its own, but every record carried the same "updated" date weeks old, and 44 beaches
+  disagreed with the zone they sit in; DOH's own daily PDF bulletin
+  (`fortress.wa.gov/doh/eh/portal/odw/si/BiotoxinBulletin.aspx`) agreed with the zones. Only the
+  beach's classification (which rarely changes) and position are used.
+- **The 100 m tolerance:** beaches are points on the shoreline and the Vibrio polygons trace the
+  shoreline, so of the ~92 beaches next to a Vibrio area, about half sit just outside it (most within
+  50 m). "Inside or within 100 m" gives the same answer at full and simplified detail for all 502 DOH
+  beaches, which is why the Vibrio layer can be simplified (266 KB → 127 KB). Polluted areas are
+  small, so they stay at full detail and "inside" (red) vs "near" (yellow) stays exact.
+- **ArcGIS errors come back as HTTP 200** with `{"error": {...}}`; the parsers treat them, non-JSON
+  and `exceededTransferLimit` (more than one page) as a failed fetch. An empty `features` array is
+  an answer (the ID wasn't found: logged, and yellow).
+- **ZONEID is a string** (`"91.01"`), BEACHID a number. The settings allow only digits and dots in
+  zone IDs, so they can go into the query unescaped (quotes are `%27`).
+- Dead ends: DOH's old ArcGIS server (`fortress.wa.gov/doh/arcgis`, used by the old county beach
+  list) returns 404; DOH's yearly Vibrio risk categories for commercial growing areas aren't
+  published per area in a readable form; WDFW has no feed for seasons or emergency closures.
+- Other layers in the same service, not used: `Shellfish_Closed_Parcels` (single shoreline
+  parcels), `GrowingAreasNoBiotoxin` and `Commercial_Shellfish_Growing_Areas` (commercial),
+  `Shellfish_Vibrio_Advisory_Areas_view` (the same polygons as the Vibrio layer used).
+
+### Finding the IDs for a beach
+
+In DOH's services above: query `Recreational_Shellfish_Beaches` by `BEACHNAME` (e.g.
+`where=BEACHNAME LIKE '%LINCOLN%'`) for its `BEACHID`; then the zone(s) over and next to the beach in
+`Biotoxin_Closure_Zones` (`ZONEID`, `C_ZNAME`), e.g. from DOH's Shellfish Safety Map. Do that on the
+Mac, not on the board. Seattle's Lincoln Park is beach `292`, zone `"91.01"` (Alki); it is classified
+Closed (most city beaches are), which is what the README image shows.
+
+### Checking it
+
+The unit tests cover every row of the table above. For the screen, the simulator: a live frame with
+`config.local.h`'s settings, the README image (Seattle, red), and edited fixture copies for the
+other colors (see Commands). The log line `DOH shellfish data: biotoxin …, pollution …[, Vibrio area]`
+shows the assessment on each fetch; `DOH Vibrio areas: …` appears once per restart (verified on the
+board, Dec 2026).
+
 ## Gotchas
 
 - **TLS:** NOAA's API chains to *DigiCert Global Root G2* (until 2038), in `include/noaa_root_ca.h`.
   ETSS (`slosh.nws.noaa.gov`, Let's Encrypt YR1 → ISRG Root YR, sent cross-signed by *ISRG Root X1*)
   is checked against ISRG Root X1 (until 2035) in `include/etss_root_ca.h`; if Let's Encrypt stops
-  sending the cross-signed certificate, add ISRG Root YR. Each host is checked against its own root
+  sending the cross-signed certificate, add ISRG Root YR. DOH's ArcGIS host (`services8.arcgis.com`)
+  chains to the same DigiCert intermediate and root as NOAA (checked Dec 2026), so it uses
+  `NOAA_ROOT_CA`; if Esri changes CA, give DOH its own root file. Each host is checked against its own root
   only. The simulator writes both to `sim_out/` for curl. macOS's curl and LibreSSL fall back to the
   system roots, so check a root with Python's `ssl` (`create_default_context(cafile=...)`) instead.
 - **ArduinoJson 7** stores short decimals as `float` (1.02 comes back as 1.0199999); tests compare
@@ -177,13 +299,119 @@ README and CLAUDE.md ("Building and flashing the board"); the same pinned toolch
   iterators. Indexing ETSS's three 2200-entry arrays tripped the board's task watchdog (fine on the
   Mac).
 - **LVGL on macOS:** the `sim` target needs `lib_archive = no`.
-- **Display jitter, internal RAM budget, the 13 MHz pixel clock:** see esp32_ferry's CLAUDE.md
-  ("Display jitter"). The display code is unchanged from there. Keep continuous animations off the
-  screen (the clock's colon blink is the one exception: a few pixels once a second); the chart only
-  redraws on new data and in a narrow strip each minute.
+- **Arduino's macros:** `Arduino.h` defines `word(...)` (and `min`, `max`, `abs`, …) as macros, so a
+  `tide_core` name like `word` builds on the Mac and fails on the board. Build `esp32s3` before
+  calling a `tide_core` change done.
+- **LVGL labels cut with "…" only with a fixed height:** `LV_LABEL_LONG_DOT` with an automatic height
+  wraps onto a second line instead. It also writes the dots into the label's own text, so
+  `lv_label_get_text` returns the cut text: measure the text you set (`g_nameText`), never the label.
+  Measuring the label left the board's name stuck at "ROCKY..." (Dec 2026): the header was laid out
+  around the short station ID before the first data, the name arrived into that narrow label and was
+  cut, and every later layout measured the cut text.
+- **The simulator doesn't run LVGL between its steps:** it polls, shows and ticks without
+  `lv_timer_handler`, so a width set by one call isn't applied before the next, and the board's order
+  (the clock drawn while still loading, LVGL laying out in between) isn't reproduced. To check a
+  header or label change the way the board runs it, temporarily add `ui::tick(clock());
+  lv_obj_update_layout(lv_scr_act());` before the first poll in `src/sim/main.cpp`.
+- **Display jitter, internal RAM budget, the 13 MHz pixel clock:** see "Display jitter" below. In
+  short: the panel runs at 13 MHz, nothing may animate continuously, and keep the heap's low point
+  above about 40 KB.
 - **Reading the board's flash** over the CH343 at 460800–921600 baud failed with "serial noise";
   small reads at 115200 work.
 
+## Display jitter
+
+Read this before changing the display setup (`src/board/display.cpp`), the pixel clock, the buffers,
+the fetches, or adding anything that redraws often. The board and display code come from
+esp32_ferry, where the jitter was investigated on the same board with the user watching the screen
+(Nov 2026; its CLAUDE.md, "Display jitter (investigated on the hardware)", has the full log). This
+section is the part that applies here, plus this project's own risks.
+
+**Symptom.** The whole screen jitters or flickers for a moment, often a single frame, while a fetch
+runs. It recovers by itself at the next frame and never sticks. It doesn't show in any log: only
+someone watching the screen can see it, so always ask the user.
+
+**Cause: memory bandwidth, not power.** The 800×480 frame buffer (750 KB) is in PSRAM. The RGB
+driver copies it to the panel through two bounce buffers in internal RAM, about 32 times a second at
+13 MHz (39 at Waveshare's 16 MHz). During a fetch, PSRAM is also busy with Wi-Fi and lwIP buffers
+(the prebuilt Arduino libraries set `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), TLS, response bodies,
+JSON parsing and LVGL drawing. When a bounce buffer can't be refilled in time, that frame glitches;
+`CONFIG_LCD_RGB_RESTART_IN_VSYNC` (also set by the libraries) makes the driver recover at the next
+frame. Wi-Fi power modes made no difference in esp32_ferry's tests, which ruled out power dips.
+
+**What was tried in esp32_ferry, and the result:**
+
+| Change | Result |
+|---|---|
+| An icon pulsing smoothly while loading (LVGL animation, ~30 redraws/s) | Jitter during every refresh |
+| Bounce buffers 10 → 20 lines; the pulse slowed to 5 redraws/s | Still jittered |
+| The pulse replaced by a static color change (2 redraws per refresh) | Still jittered: the animation wasn't the only cause |
+| Pixel clock 16 MHz (three Wi-Fi power modes) / 13 MHz / 11 MHz | 16 MHz: jitter in every mode. 13 MHz: minor or none during refreshes, none otherwise. 11 MHz: no picture (the panel doesn't lock) |
+
+Even at 13 MHz esp32_ferry still saw occasional jitter during refreshes (not every one).
+
+**The settings this project uses** (unchanged from esp32_ferry):
+- Pixel clock **13 MHz** (the log reports 31.5 frames/s). Don't go below about 12 MHz. 14 MHz wasn't
+  tried and might be a middle ground.
+- Bounce buffers of **20 lines** (2 × 32 KB, internal RAM), not Waveshare's 10.
+- LVGL draw buffer of **20 lines** (32 KB, internal RAM), a single buffer, copied into the PSRAM frame
+  buffer with `esp_lcd_panel_draw_bitmap`.
+- **No continuous animations.** Loading is a color change of the station name (blue, held at least
+  2 s). Small, infrequent redraws are fine: the clock's colon (a few pixels once a second), the chart's
+  strip around "now" once a minute (`changedColumns`), the oyster warning's text (on new data or when
+  its message changes).
+
+**Internal RAM budget.** Bigger buffers cost internal RAM, which TLS also needs (about 60 KB headroom
+for a handshake). In esp32_ferry, 20-line bounce buffers with a 40-line draw buffer dropped the free
+heap's minimum to 17 KB and HTTPS failed (mbedTLS error -141). The board logs free heap, its minimum
+and the frame rate once a minute: **keep the minimum above about 40 KB.** Here it was 89 KB before
+the oyster warning and 57 KB after (see "Open work").
+
+**This project's own risks** (not yet watched for on the hardware):
+- **Longer fetches.** The first fetch (NOAA, ETSS and DOH, one after another) takes about 30 s, and
+  the 6-hourly ETSS + DOH fetch a good part of that: a longer window in which jitter can happen than
+  esp32_ferry's single request.
+- **The oyster warning's Vibrio areas:** a ~127 KB response, then a parse into polygons, the biggest
+  PSRAM load of any fetch here. Now only once per restart, in the first fetch after boot; if jitter
+  shows then, the remaining option is to put the body somewhere cheaper (see "Open work").
+- **Full chart redraws** on new data: the 800 × 404 canvas (in PSRAM) is redrawn by `chart_raster`
+  and LVGL copies it out, right after a fetch (about 360 ms on the board).
+
+**Not tried: rebuilding the Arduino libraries with RGB-panel settings.** Espressif's RGB panel example
+uses `CONFIG_SPIRAM_SPEED_120M` (with `CONFIG_IDF_EXPERIMENTAL_FEATURES`),
+`CONFIG_SPIRAM_FETCH_INSTRUCTIONS`, `CONFIG_SPIRAM_RODATA`, `CONFIG_ESP32S3_DATA_CACHE_LINE_64B`
+and `CONFIG_LCD_RGB_ISR_IRAM_SAFE`; turning off `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP` would move
+Wi-Fi out of PSRAM at a cost in internal RAM. The prebuilt libraries can't take these. pioarduino can
+rebuild them (`custom_sdkconfig` in `platformio.ini`), but in esp32_ferry that build failed with
+`core_dir = .pio-core` inside the project (the lib builder mangles the path to ESP-IDF); it needs
+the PlatformIO core dir outside the project, which the user must approve, plus about 1 GB more of
+downloads and a file-based partition table (copy the Arduino core's
+`tools/partitions/app3M_fat9M_16MB.csv`). Worth trying only if 13 MHz isn't good enough.
+
+**Testing for it.** Have the user watch the screen during fetches; the double tap starts one (30 s
+cooldown). For many fetches in a row, make a temporary test build with short intervals (e.g.
+`Settings::etssIntervalMs` and `shellfishIntervalMs` of a minute, set in `app_settings.h`), and don't
+commit it. The pixel clock can be changed at runtime with `esp_lcd_rgb_panel_set_pclk(panel, hz)`
+(takes effect at the next frame); esp32_ferry's test cycled settings that way with an on-screen label
+naming each. Watch the logged heap minimum at the same time.
+
 ## Open work
 
-- Check on the hardware: colors, the redraw strip each minute (jitter?), memory over a full day.
+- Check on the hardware: colors, jitter during fetches and the redraw strip each minute (see
+  "Display jitter": ask the user, it isn't logged), memory over a full day.
+- Check the oyster warning on the hardware: the header text's look at 16 px.
+- **The internal heap's low point dropped with the oyster warning.** On the board (Dec 10, 2026),
+  right after the first fetch (NOAA, ETSS and DOH, 30 s in all): heap 125.7 KB free, but the lowest
+  point since start was 57.5 KB, down from about 89 KB before the feature (PSRAM 6.86 MB free,
+  unchanged). The likely cause is the ~127 KB Vibrio areas response: the body is a `std::string`
+  grown while downloading, and the parse builds the polygons, both while other buffers are live.
+  Still a working margin, and the daily reboot starts clean, but watch the low point over a full day.
+  **Done:** the Vibrio areas are now fetched only once per restart (`9b3e8e7`), so that peak happens
+  once a day instead of every 6 hours and on every double tap. The logged minimum is since start, so
+  it still reads about 57.5 KB after the boot fetch (board, Dec 10, 2026); what it should show now is
+  that it doesn't fall further during the day. Remaining fixes, if the low point needs to rise:
+  - put the response body in PSRAM (a PSRAM allocator for the body string, or `reserve` from
+    `getSize()` with a PSRAM-backed buffer), as `json_memory` already does for ArduinoJson;
+  - ask DOH for coarser Vibrio polygons (`maxAllowableOffset` 0.0003 is ~107 KB; with a strict
+    inside test, no tolerance, it moved 37 beaches across an edge; re-run the all-beaches comparison
+    with the 100 m tolerance before changing it).

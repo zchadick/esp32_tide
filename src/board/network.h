@@ -42,7 +42,8 @@ bool timeValid();
 int64_t nowMs();
 
 // HTTPS GET and POST (a form). Each host is checked against its own root certificate only: NOAA's
-// (include/noaa_root_ca.h) and ETSS's (include/etss_root_ca.h). Logs only short descriptions, not URLs.
+// (include/noaa_root_ca.h, also DOH's services8.arcgis.com for the oyster warning) and ETSS's
+// (include/etss_root_ca.h). Logs only short descriptions, not URLs.
 tide::HttpGet httpsGet(tide::Logger log);
 tide::HttpPost httpsPost(tide::Logger log);
 

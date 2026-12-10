@@ -21,7 +21,8 @@ namespace tide {
 
 extern const char* const ETSS_STATION_LIST_URL;
 extern const char* const ETSS_DATA_URL;
-constexpr int64_t ETSS_INTERVAL_MS = 3 * HOUR_MS;  // ETSS runs 4 times a day, each arriving a few hours late
+constexpr int64_t ETSS_INTERVAL_MS = 6 * HOUR_MS;  // ETSS runs 4 times a day, each arriving a few hours late
+                                                   // (MMM-TideChartSVG fetches every 3 hours)
 constexpr double FEET_TO_METERS = 0.3048;
 
 struct EtssStation {

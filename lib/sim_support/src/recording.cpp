@@ -31,6 +31,17 @@ std::string recordingName(const std::string& url, const std::string& form) {
     const std::string station = queryParam("?" + form, "st");
     return station.empty() ? "" : "etss-" + station + ".json";
   }
+  if (url.find("://services8.arcgis.com/") != std::string::npos) {
+    if (url.find("/Biotoxin_Closure_Zones/") != std::string::npos) return "doh-zones.json";
+    if (url.find("/Shellfish_Polluted_Areas_view/") != std::string::npos) return "doh-polluted.json";
+    if (url.find("/Vibrio_High_Risk_Area_for_SSmap/") != std::string::npos) return "doh-vibrio.json";
+    if (url.find("/Recreational_Shellfish_Beaches/") != std::string::npos) {
+      const std::string where = queryParam(url, "where");
+      const std::string prefix = "BEACHID%3D";
+      if (where.compare(0, prefix.size(), prefix) == 0) return "doh-beach-" + where.substr(prefix.size()) + ".json";
+    }
+    return "";
+  }
   const std::string meta = "/mdapi/prod/webapi/stations/";
   const size_t m = url.find(meta);
   if (m != std::string::npos) {

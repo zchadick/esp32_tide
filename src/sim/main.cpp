@@ -127,7 +127,7 @@ int main(int argc, char** argv) {
   tide::TideService service(settings, http.get, clock, log, http.post);
 
   sim::displayInit();
-  ui::create(chartOptions, appStationName(), settings.query.stationID);
+  ui::create(chartOptions, appStationName(), settings.query.stationID, settings.shellfish);
 
   const std::string latest = (fs::path(options.outDir) / "latest.png").string();
   auto save = [&] {

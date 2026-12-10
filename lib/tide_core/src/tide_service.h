@@ -5,9 +5,12 @@
 //    every hour until it works;
 //  - observed water level: at start, then every observation interval, whether or not it worked.
 //    Failures keep the last readings and are logged only when they start and end.
-//  - the ETSS surge forecast (when a threshold is set): at start, then every 3 hours, the same way
-//    (MMM-TideChartSVG node_helper.js and lib/etss.js). The ETSS station is chosen once, retried on
-//    each fetch until it works.
+//  - the ETSS surge forecast (when a threshold is set): at start, then every 6 hours, the same way
+//    (MMM-TideChartSVG node_helper.js and lib/etss.js, which fetch every 3 hours). The ETSS station is
+//    chosen once, retried on each fetch until it works.
+//  - the oyster warning's DOH data (when zones and a beach are set; shellfish.h): at start, then every
+//    6 hours, the same way. A failure keeps the last result (shown until it is 24 hours old). The
+//    Vibrio areas only until they work once: the answer is kept until the next restart.
 // A double tap (requestRefresh) fetches them all right away.
 #pragma once
 
@@ -17,6 +20,7 @@
 #include "etss.h"
 #include "noaa.h"
 #include "platform.h"
+#include "shellfish.h"
 #include "tide_time.h"
 
 namespace tide {
@@ -31,6 +35,10 @@ struct Settings {
   double etssThreshold = 0;    // show it when it differs from a coming high/low by this much (chart units)
   std::string etssStation;     // NOAA ID of the ETSS station, or "" for the nearest
   int64_t etssIntervalMs = ETSS_INTERVAL_MS;
+  bool shellfish = false;                  // fetch the oyster warning's DOH data
+  std::vector<std::string> shellfishZones; // DOH biotoxin ZONEIDs ("91.01")
+  int shellfishBeach = 0;                  // DOH BEACHID
+  int64_t shellfishIntervalMs = SHELLFISH_INTERVAL_MS;
 };
 
 struct TideState {
@@ -44,6 +52,7 @@ struct TideState {
   int64_t latestObservedAt = 0;  // the newest reading ever seen (for the "not updated since" note)
   Points etss;               // the ETSS-adjusted curve, from the window's start to a day past its end
   bool etssVisible = false;  // draw it: decided when ETSS data or new predictions arrive (etssShown)
+  OysterStatus oysters;      // the latest successful DOH fetch (oysterMessage turns it into text)
 
   bool lastFetchFailed = false;      // the latest predictions fetch failed
   bool lastFetchNoResponse = false;  // ...with no response at all (no network, DNS, TLS, timeout)
@@ -57,7 +66,7 @@ class TideService {
 
   // Run whichever fetches are due. Returns true if the state changed.
   bool poll();
-  // Fetch predictions, observations and the ETSS forecast at the next poll (the double tap)
+  // Fetch predictions, observations, the ETSS forecast and the DOH data at the next poll (the double tap)
   void requestRefresh();
   // When the next fetch is due (UTC ms)
   int64_t nextDue() const;
@@ -73,6 +82,7 @@ class TideService {
   bool chooseEtssStation(std::string& error);
   bool fetchEtss(int64_t now, std::string& error);
   void updateEtssVisible(int64_t now);
+  bool fetchShellfish(int64_t now, std::string& error);
 
   Settings settings_;
   HttpGet http_;
@@ -94,6 +104,10 @@ class TideService {
   bool etssFailing_ = false;
   bool etssChosen_ = false;
   std::string etssID_;
+  int64_t nextShellfish_ = 0;
+  bool shellfishFailing_ = false;
+  bool vibrioKnown_ = false;  // the Vibrio areas have been fetched and checked (once per restart)
+  bool vibrioArea_ = false;   // ...and the beach is in (or near) one
 };
 
 }  // namespace tide

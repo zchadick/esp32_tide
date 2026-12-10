@@ -151,7 +151,8 @@ int64_t nowMs() {
 
 namespace {
 
-// One HTTPS request; `form` is null for a GET. Each host is checked against its own root only.
+// One HTTPS request; `form` is null for a GET. Each host is checked against its own root only: ETSS
+// against ISRG Root X1; NOAA and DOH's ArcGIS services (the oyster warning) against DigiCert Global Root G2.
 tide::HttpResponse httpsRequest(const tide::Logger& log, const std::string& url, const std::string* form) {
     tide::HttpResponse response;
     if (!wifiConnected()) return response;
