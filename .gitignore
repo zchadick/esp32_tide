@@ -1,0 +1,53 @@
+# Claude
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+*.local.*
+config.env
+config.js
+*.pem
+*.key
+
+# Dependencies / build output
+node_modules/
+dist/
+build/
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+
+# macOS
+.DS_Store
+._*
+
+# Editors
+*.code-workspace
+.vscode/
+.idea/
+*.swp
+*~
+
+# PlatformIO build output
+.pio/
+
+# Python virtual environment (PlatformIO)
+.venv/
+
+# PlatformIO toolchains and packages (kept inside the project)
+.pio-core/
+
+# Simulator output frames
+sim_out/
+
+# Font tool downloads
+tools/fonts/.cache/
+
+# Flash backups read from a board (may hold another firmware's Wi-Fi settings)
+backup/
+*.bin
