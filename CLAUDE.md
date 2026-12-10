@@ -37,6 +37,11 @@ The board runs only what the tide chart needs, and sends as little off the devic
   - HTTPS to NOAA's Tides & Currents API (`api.tidesandcurrents.noaa.gov`).
   - HTTPS to the ETSS surge forecast's data files (`slosh.nws.noaa.gov`: a GET for the station list,
     a POST with the station ID), only when `CONFIG_ETSS_THRESHOLD` is set.
+  - HTTPS to the Washington State Department of Health's shellfish data (ArcGIS feature services on
+    `services8.arcgis.com`), only when the shellfish warning is configured: GETs for the configured
+    biotoxin closure zones and beach by ID, and the lists of temporary polluted areas and Vibrio
+    advisory areas (fetched whole and checked on the device), every 6 hours and on double tap. No
+    location or other data is sent.
 
   Anything new that would send data off the device needs the user's approval first.
 - The serial log goes only to the USB cable. Nothing is logged to flash or sent over the network.
