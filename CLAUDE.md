@@ -41,9 +41,10 @@ The board runs only what the tide chart needs, and sends as little off the devic
     a POST with the station ID), only when `CONFIG_ETSS_THRESHOLD` is set.
   - HTTPS to the Washington State Department of Health's shellfish data (ArcGIS feature services on
     `services8.arcgis.com`), only when the shellfish warning is configured: GETs for the configured
-    biotoxin closure zones and beach by ID, and the lists of temporary polluted areas and Vibrio
-    advisory areas (fetched whole and checked on the device), every 6 hours and on double tap. No
-    location or other data is sent.
+    biotoxin closure zones and beach by ID, and the list of temporary polluted areas (fetched whole
+    and checked on the device), every 6 hours and on double tap; the list of Vibrio advisory areas
+    (also fetched whole and checked on the device) only once after each start. No location or other
+    data is sent.
 
   Anything new that would send data off the device needs the user's approval first.
 - The serial log goes only to the USB cable. Nothing is logged to flash or sent over the network.
@@ -80,7 +81,7 @@ The board runs only what the tide chart needs, and sends as little off the devic
   predictions (00:01, hourly retry), observations (every `CONFIG_OBSERVATION_INTERVAL_MS`), the
   ETSS surge forecast (every 6 h, when a threshold is set; `etssVisible` is decided when ETSS data or
   new predictions arrive), the DOH data for the oyster warning (every 6 h, when its settings are set;
-  `state().oysters`), and `requestRefresh` for the double tap (all of them).
+  the Vibrio areas only until they work once per restart; `state().oysters`), and `requestRefresh` for the double tap (all of them).
 - `chart_model`: the port of `lib/chartSvg.js`. Instead of SVG it returns every element's position
   (`Chart`), plus `shownExtremes`, `etssShown`, `overlayState`, `observationNote`. The `Geometry`
   defaults are the module's 400 × 400, which the tests use; `src/ui` passes the screen's.
@@ -221,14 +222,25 @@ Out of scope by decision: WDFW harvest seasons (not health), other species, othe
 
 The Department of Health publishes the data behind its Shellfish Safety Map as public ArcGIS
 feature services: `https://services8.arcgis.com/rGGrs6HCnw87OFOT/ArcGIS/rest/services/<layer>/FeatureServer/0/query`,
-no key, JSON. Each fetch is four GETs, all or nothing (`fetchShellfish`):
+no key, JSON. Each fetch (`fetchShellfish`) is three GETs, all or nothing (one failure keeps the last
+result), plus the Vibrio areas while they haven't worked yet this restart:
 
 | Request | Layer | Size | Used for |
 |---|---|---|---|
 | `where=ZONEID IN ('91.01',…)` | `Biotoxin_Closure_Zones` | < 1 KB | `SPECIEDESCRIPTION` per zone. DOH edits it when closures change (hourly at most). |
 | `where=BEACHID=292` | `Recreational_Shellfish_Beaches` | < 1 KB | `CLASSIFICATION` (pollution) and `Midx`/`Midy` (WGS 84 lon/lat of the beach's midpoint) |
 | `where=1=1`, full detail | `Shellfish_Polluted_Areas_view` | ~19 KB, ~12 areas | temporary pollution closures (sewage spills, …), checked on the board |
-| `where=1=1`, `maxAllowableOffset=0.0002`, 4 decimals | `Vibrio_High_Risk_Area_for_SSmap` | ~127 KB, 28 areas | the Vibrio note, checked on the board |
+| `where=1=1`, `maxAllowableOffset=0.0002`, 4 decimals | `Vibrio_High_Risk_Area_for_SSmap` | ~127 KB, 28 areas | the Vibrio note, checked on the board. **Once per restart** (see below). |
+
+**The Vibrio areas are fetched once per restart** (the user's design, Dec 2026). They are the one big
+download (~127 KB, then a parse into polygons), they rarely change (last edited 2025), and the board
+restarts every day. So `fetchShellfish` fetches them only while `vibrioKnown_` is false, works out
+`inVibrioArea` for the beach, and keeps only that yes/no (`vibrioArea_`); the response and polygons
+are freed at once (their own scope). Later 6-hour fetches and the double tap don't ask for them. A
+failed Vibrio download doesn't fail the rest: the warning still shows, the Vibrio note stays off, the
+log says "DOH Vibrio areas unavailable, retrying with the next DOH fetch", and the next fetch tries
+again. Without the beach's position (DOH didn't return it) they aren't fetched yet either. The log
+line `DOH Vibrio areas: the beach is in one (kept until the next restart)` marks the one success.
 
 Why it's built this way (all checked against live data, Dec 2026):
 - **No location leaves the board.** ArcGIS could answer "which zone contains this point", but that
@@ -268,7 +280,8 @@ Closed (most city beaches are), which is what the README image shows.
 The unit tests cover every row of the table above. For the screen, the simulator: a live frame with
 `config.local.h`'s settings, the README image (Seattle, red), and edited fixture copies for the
 other colors (see Commands). The log line `DOH shellfish data: biotoxin …, pollution …[, Vibrio area]`
-shows the assessment on each fetch.
+shows the assessment on each fetch; `DOH Vibrio areas: …` appears once per restart (verified on the
+board, Dec 2026).
 
 ## Gotchas
 
@@ -359,8 +372,8 @@ the oyster warning and 57 KB after (see "Open work").
   the 6-hourly ETSS + DOH fetch a good part of that: a longer window in which jitter can happen than
   esp32_ferry's single request.
 - **The oyster warning's Vibrio areas:** a ~127 KB response, then a parse into polygons, the biggest
-  PSRAM load of any fetch here. If jitter shows during fetches, try this first: fetch them less often
-  (once after the daily reboot) or put the body somewhere cheaper (see "Open work").
+  PSRAM load of any fetch here. Now only once per restart, in the first fetch after boot; if jitter
+  shows then, the remaining option is to put the body somewhere cheaper (see "Open work").
 - **Full chart redraws** on new data: the 800 × 404 canvas (in PSRAM) is redrawn by `chart_raster`
   and LVGL copies it out, right after a fetch (about 360 ms on the board).
 
@@ -393,12 +406,12 @@ naming each. Watch the logged heap minimum at the same time.
   unchanged). The likely cause is the ~127 KB Vibrio areas response: the body is a `std::string`
   grown while downloading, and the parse builds the polygons, both while other buffers are live.
   Still a working margin, and the daily reboot starts clean, but watch the low point over a full day.
-  Possible fixes, smallest first:
+  **Done:** the Vibrio areas are now fetched only once per restart (`9b3e8e7`), so that peak happens
+  once a day instead of every 6 hours and on every double tap. The logged minimum is since start, so
+  it still reads about 57.5 KB after the boot fetch (board, Dec 10, 2026); what it should show now is
+  that it doesn't fall further during the day. Remaining fixes, if the low point needs to rise:
   - put the response body in PSRAM (a PSRAM allocator for the body string, or `reserve` from
     `getSize()` with a PSRAM-backed buffer), as `json_memory` already does for ArduinoJson;
-  - fetch the Vibrio areas less often: they rarely change (last edited 2025), so once after each
-    daily reboot (and on a double tap) is enough, while zones, the beach and polluted areas keep the
-    6-hour cycle;
   - ask DOH for coarser Vibrio polygons (`maxAllowableOffset` 0.0003 is ~107 KB; with a strict
     inside test, no tolerance, it moved 37 beaches across an edge; re-run the all-beaches comparison
     with the 100 m tolerance before changing it).
