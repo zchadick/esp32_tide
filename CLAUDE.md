@@ -300,16 +300,92 @@ shows the assessment on each fetch.
   (the clock drawn while still loading, LVGL laying out in between) isn't reproduced. To check a
   header or label change the way the board runs it, temporarily add `ui::tick(clock());
   lv_obj_update_layout(lv_scr_act());` before the first poll in `src/sim/main.cpp`.
-- **Display jitter, internal RAM budget, the 13 MHz pixel clock:** see esp32_ferry's CLAUDE.md
-  ("Display jitter"). The display code is unchanged from there. Keep continuous animations off the
-  screen (the clock's colon blink is the one exception: a few pixels once a second); the chart only
-  redraws on new data and in a narrow strip each minute.
+- **Display jitter, internal RAM budget, the 13 MHz pixel clock:** see "Display jitter" below. In
+  short: the panel runs at 13 MHz, nothing may animate continuously, and keep the heap's low point
+  above about 40 KB.
 - **Reading the board's flash** over the CH343 at 460800–921600 baud failed with "serial noise";
   small reads at 115200 work.
 
+## Display jitter
+
+Read this before changing the display setup (`src/board/display.cpp`), the pixel clock, the buffers,
+the fetches, or adding anything that redraws often. The board and display code come from
+esp32_ferry, where the jitter was investigated on the same board with the user watching the screen
+(Nov 2026; its CLAUDE.md, "Display jitter (investigated on the hardware)", has the full log). This
+section is the part that applies here, plus this project's own risks.
+
+**Symptom.** The whole screen jitters or flickers for a moment, often a single frame, while a fetch
+runs. It recovers by itself at the next frame and never sticks. It doesn't show in any log: only
+someone watching the screen can see it, so always ask the user.
+
+**Cause: memory bandwidth, not power.** The 800×480 frame buffer (750 KB) is in PSRAM. The RGB
+driver copies it to the panel through two bounce buffers in internal RAM, about 32 times a second at
+13 MHz (39 at Waveshare's 16 MHz). During a fetch, PSRAM is also busy with Wi-Fi and lwIP buffers
+(the prebuilt Arduino libraries set `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), TLS, response bodies,
+JSON parsing and LVGL drawing. When a bounce buffer can't be refilled in time, that frame glitches;
+`CONFIG_LCD_RGB_RESTART_IN_VSYNC` (also set by the libraries) makes the driver recover at the next
+frame. Wi-Fi power modes made no difference in esp32_ferry's tests, which ruled out power dips.
+
+**What was tried in esp32_ferry, and the result:**
+
+| Change | Result |
+|---|---|
+| An icon pulsing smoothly while loading (LVGL animation, ~30 redraws/s) | Jitter during every refresh |
+| Bounce buffers 10 → 20 lines; the pulse slowed to 5 redraws/s | Still jittered |
+| The pulse replaced by a static color change (2 redraws per refresh) | Still jittered: the animation wasn't the only cause |
+| Pixel clock 16 MHz (three Wi-Fi power modes) / 13 MHz / 11 MHz | 16 MHz: jitter in every mode. 13 MHz: minor or none during refreshes, none otherwise. 11 MHz: no picture (the panel doesn't lock) |
+
+Even at 13 MHz esp32_ferry still saw occasional jitter during refreshes (not every one).
+
+**The settings this project uses** (unchanged from esp32_ferry):
+- Pixel clock **13 MHz** (the log reports 31.5 frames/s). Don't go below about 12 MHz. 14 MHz wasn't
+  tried and might be a middle ground.
+- Bounce buffers of **20 lines** (2 × 32 KB, internal RAM), not Waveshare's 10.
+- LVGL draw buffer of **20 lines** (32 KB, internal RAM), a single buffer, copied into the PSRAM frame
+  buffer with `esp_lcd_panel_draw_bitmap`.
+- **No continuous animations.** Loading is a color change of the station name (blue, held at least
+  2 s). Small, infrequent redraws are fine: the clock's colon (a few pixels once a second), the chart's
+  strip around "now" once a minute (`changedColumns`), the oyster warning's text (on new data or when
+  its message changes).
+
+**Internal RAM budget.** Bigger buffers cost internal RAM, which TLS also needs (about 60 KB headroom
+for a handshake). In esp32_ferry, 20-line bounce buffers with a 40-line draw buffer dropped the free
+heap's minimum to 17 KB and HTTPS failed (mbedTLS error -141). The board logs free heap, its minimum
+and the frame rate once a minute: **keep the minimum above about 40 KB.** Here it was 89 KB before
+the oyster warning and 57 KB after (see "Open work").
+
+**This project's own risks** (not yet watched for on the hardware):
+- **Longer fetches.** The first fetch (NOAA, ETSS and DOH, one after another) takes about 30 s, and
+  the 6-hourly ETSS + DOH fetch a good part of that: a longer window in which jitter can happen than
+  esp32_ferry's single request.
+- **The oyster warning's Vibrio areas:** a ~127 KB response, then a parse into polygons, the biggest
+  PSRAM load of any fetch here. If jitter shows during fetches, try this first: fetch them less often
+  (once after the daily reboot) or put the body somewhere cheaper (see "Open work").
+- **Full chart redraws** on new data: the 800 × 404 canvas (in PSRAM) is redrawn by `chart_raster`
+  and LVGL copies it out, right after a fetch (about 360 ms on the board).
+
+**Not tried: rebuilding the Arduino libraries with RGB-panel settings.** Espressif's RGB panel example
+uses `CONFIG_SPIRAM_SPEED_120M` (with `CONFIG_IDF_EXPERIMENTAL_FEATURES`),
+`CONFIG_SPIRAM_FETCH_INSTRUCTIONS`, `CONFIG_SPIRAM_RODATA`, `CONFIG_ESP32S3_DATA_CACHE_LINE_64B`
+and `CONFIG_LCD_RGB_ISR_IRAM_SAFE`; turning off `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP` would move
+Wi-Fi out of PSRAM at a cost in internal RAM. The prebuilt libraries can't take these. pioarduino can
+rebuild them (`custom_sdkconfig` in `platformio.ini`), but in esp32_ferry that build failed with
+`core_dir = .pio-core` inside the project (the lib builder mangles the path to ESP-IDF); it needs
+the PlatformIO core dir outside the project, which the user must approve, plus about 1 GB more of
+downloads and a file-based partition table (copy the Arduino core's
+`tools/partitions/app3M_fat9M_16MB.csv`). Worth trying only if 13 MHz isn't good enough.
+
+**Testing for it.** Have the user watch the screen during fetches; the double tap starts one (30 s
+cooldown). For many fetches in a row, make a temporary test build with short intervals (e.g.
+`Settings::etssIntervalMs` and `shellfishIntervalMs` of a minute, set in `app_settings.h`), and don't
+commit it. The pixel clock can be changed at runtime with `esp_lcd_rgb_panel_set_pclk(panel, hz)`
+(takes effect at the next frame); esp32_ferry's test cycled settings that way with an on-screen label
+naming each. Watch the logged heap minimum at the same time.
+
 ## Open work
 
-- Check on the hardware: colors, the redraw strip each minute (jitter?), memory over a full day.
+- Check on the hardware: colors, jitter during fetches and the redraw strip each minute (see
+  "Display jitter": ask the user, it isn't logged), memory over a full day.
 - Check the oyster warning on the hardware: the header text's look at 16 px.
 - **The internal heap's low point dropped with the oyster warning.** On the board (Dec 10, 2026),
   right after the first fetch (NOAA, ETSS and DOH, 30 s in all): heap 125.7 KB free, but the lowest
