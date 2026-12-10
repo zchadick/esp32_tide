@@ -18,7 +18,8 @@ so the forecast shows). Made by `tools/readme/make_screen.sh`.*
 ## What it shows
 
 - **Header:** the station's name (NOAA's, or your own), with `*` when the station is a subordinate
-  station whose curve is modeled from a reference station. The date and time at the right.
+  station whose curve is modeled from a reference station. The date and time at the right (the
+  colon blinks each second).
 - **The tide curve** for today and tomorrow (local midnight to midnight). Hours already past are
   grey; the shading under the curve fades toward the bottom. With a mean sea level set, the shading
   is blue above it and sand-colored below, with a dashed MSL line.

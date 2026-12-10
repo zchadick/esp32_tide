@@ -91,6 +91,7 @@ std::string g_nameSetting, g_stationID;
 lv_obj_t* g_name = nullptr;
 lv_obj_t* g_date = nullptr;
 lv_obj_t* g_time = nullptr;
+lv_obj_t* g_colonCover = nullptr;  // hides the clock's colon in odd seconds, so it blinks
 lv_obj_t* g_canvas = nullptr;
 lv_obj_t* g_labels = nullptr;   // the chart's text, rebuilt with each new chart
 lv_obj_t* g_nowLabel = nullptr;
@@ -366,6 +367,12 @@ void create(const tide::ChartOptions& options, const std::string& stationName, c
   lv_label_set_long_mode(g_name, LV_LABEL_LONG_DOT);
   g_time = makeLabel(screen, &font_header, CLOCK);
   lv_obj_align(g_time, LV_ALIGN_TOP_RIGHT, -MARGIN, 6);
+  g_colonCover = lv_obj_create(screen);
+  lv_obj_remove_style_all(g_colonCover);
+  lv_obj_set_style_bg_color(g_colonCover, BACKGROUND, 0);
+  lv_obj_set_style_bg_opa(g_colonCover, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(g_colonCover, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(g_colonCover, LV_OBJ_FLAG_HIDDEN);
   g_date = makeLabel(screen, &font_small, DIMMED);
   lv_obj_t* rule = lv_obj_create(screen);
   lv_obj_remove_style_all(rule);
@@ -420,6 +427,17 @@ void tick(int64_t now) {
     const int dateW = textWidth(lv_label_get_text(g_date), &font_small);
     lv_obj_set_pos(g_date, lv_obj_get_x(g_time) - 12 - dateW,
                    6 + ascent(&font_header) - ascent(&font_small));
+    // The colon's cover spans the colon's advance ("15:" less "15"), the label's full height
+    const std::string text = lv_label_get_text(g_time);
+    const int before = textWidth(text.substr(0, 2), &font_header);
+    lv_obj_set_pos(g_colonCover, lv_obj_get_x(g_time) + before, lv_obj_get_y(g_time));
+    lv_obj_set_size(g_colonCover, textWidth(text.substr(0, 3), &font_header) - before, lv_obj_get_height(g_time));
+  }
+  // Blink the colon: only the cover's few pixels redraw each second
+  const bool coverOn = !tide::clockColonShown(now);
+  if (coverOn == lv_obj_has_flag(g_colonCover, LV_OBJ_FLAG_HIDDEN)) {
+    if (coverOn) lv_obj_clear_flag(g_colonCover, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(g_colonCover, LV_OBJ_FLAG_HIDDEN);
   }
   updateOverlay(now, false);
   refreshStatusLine(now);

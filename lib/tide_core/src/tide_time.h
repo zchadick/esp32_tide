@@ -68,6 +68,8 @@ int64_t nextDailyRefresh(int64_t now, const TimeZone& zone);
 
 // "15:42" (24-hour)
 std::string formatTime(int64_t utc, const TimeZone& zone);
+// The header clock's colon blinks: shown in even seconds, hidden in odd ones
+bool clockColonShown(int64_t utc);
 // "Mon"
 std::string formatDay(int64_t utc, const TimeZone& zone);
 // "Wed, Dec 9" (under the clock)
