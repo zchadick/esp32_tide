@@ -121,6 +121,8 @@ tide::OysterStatus g_oysterStatus;
 std::string g_oysterText;   // with LVGL's recolor marks
 std::string g_oysterPlain;  // without them, for measuring
 int g_dateX = -1;           // the date's left edge, once the clock has been drawn
+std::string g_nameText;     // the name as set: LONG_DOT writes its "..." into the label's own text,
+                            // so the label's text can't be measured once it has been cut
 bool g_headerDirty = true;  // the name, the oyster warning or the date changed: lay out the header again
 
 lv_obj_t* makeLabel(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, const std::string& text = "") {
@@ -374,6 +376,13 @@ void refreshOyster(int64_t now) {
   g_headerDirty = true;
 }
 
+void setName(const std::string& name) {
+  if (name == g_nameText) return;
+  g_nameText = name;
+  lv_label_set_text(g_name, name.c_str());
+  g_headerDirty = true;
+}
+
 // The name, then the oyster warning centered in the space left before the date. A long name is cut
 // short (with an ellipsis) to leave the warning room. Without the warning, the name keeps its 520 px.
 void layoutHeader() {
@@ -383,7 +392,7 @@ void layoutHeader() {
     lv_obj_set_width(g_name, 520);
     return;
   }
-  const int natural = textWidth(lv_label_get_text(g_name), &font_header) + 1;
+  const int natural = textWidth(g_nameText, &font_header) + 1;
   const int textW = textWidth(g_oysterPlain, &font_small);
   const int nameW = std::max(0, std::min(natural, g_dateX - OYSTER_GAP - textW - OYSTER_GAP - MARGIN));
   lv_obj_set_width(g_name, nameW);
@@ -420,7 +429,8 @@ void create(const tide::ChartOptions& options, const std::string& stationName, c
 
   // Header: station name (MagicMirror's module header: uppercase, grey, with a rule under it),
   // date and time at the right
-  g_name = makeLabel(screen, &font_header, HEADER, upper(!stationName.empty() ? stationName : stationID));
+  g_nameText = upper(!stationName.empty() ? stationName : stationID);
+  g_name = makeLabel(screen, &font_header, HEADER, g_nameText);
   lv_obj_set_pos(g_name, MARGIN, 6);
   lv_obj_set_size(g_name, 520, font_header.line_height);  // one line: a long name ends in "…" (LONG_DOT needs a height)
   lv_label_set_long_mode(g_name, LV_LABEL_LONG_DOT);
@@ -516,14 +526,14 @@ void show(const tide::TideState& state, int64_t now) {
   g_headerDirty = true;
   if (!state.hasData) {
     g_failedText.clear();
-    lv_label_set_text(g_name, headerName(state).c_str());
+    setName(headerName(state));
     showStatus(state.lastFetchFailed ? "Tide data unavailable: " + state.error : "Loading tides\xE2\x80\xA6");
     return;
   }
 
   lv_obj_add_flag(g_message, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(g_canvas, LV_OBJ_FLAG_HIDDEN);
-  lv_label_set_text(g_name, headerName(state).c_str());
+  setName(headerName(state));
   g_failedText = state.lastFetchFailed ? "(latest update failed)" : "";
 
   // Observations and highs/lows for the predictions' window

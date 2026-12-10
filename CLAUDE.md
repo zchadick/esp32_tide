@@ -290,7 +290,16 @@ shows the assessment on each fetch.
   `tide_core` name like `word` builds on the Mac and fails on the board. Build `esp32s3` before
   calling a `tide_core` change done.
 - **LVGL labels cut with "…" only with a fixed height:** `LV_LABEL_LONG_DOT` with an automatic height
-  wraps onto a second line instead.
+  wraps onto a second line instead. It also writes the dots into the label's own text, so
+  `lv_label_get_text` returns the cut text: measure the text you set (`g_nameText`), never the label.
+  Measuring the label left the board's name stuck at "ROCKY..." (Dec 2026): the header was laid out
+  around the short station ID before the first data, the name arrived into that narrow label and was
+  cut, and every later layout measured the cut text.
+- **The simulator doesn't run LVGL between its steps:** it polls, shows and ticks without
+  `lv_timer_handler`, so a width set by one call isn't applied before the next, and the board's order
+  (the clock drawn while still loading, LVGL laying out in between) isn't reproduced. To check a
+  header or label change the way the board runs it, temporarily add `ui::tick(clock());
+  lv_obj_update_layout(lv_scr_act());` before the first poll in `src/sim/main.cpp`.
 - **Display jitter, internal RAM budget, the 13 MHz pixel clock:** see esp32_ferry's CLAUDE.md
   ("Display jitter"). The display code is unchanged from there. Keep continuous animations off the
   screen (the clock's colon blink is the one exception: a few pixels once a second); the chart only
