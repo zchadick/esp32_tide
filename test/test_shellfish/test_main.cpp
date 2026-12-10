@@ -186,33 +186,40 @@ static ShellfishBeach openBeach(double lon = -122.9, double lat = 47.2) {
 
 static void test_assess_zones_worst_wins_and_a_missing_zone_is_unclear() {
   const std::vector<ShellfishZone> zones{{"1.01", "None"}, {"1.02", "All Species"}, {"1.03", "Butter Clams,Varnish Clams"}};
-  TEST_ASSERT_EQUAL(Verdict::Clear, assessOysters({"1.01", "1.03"}, zones, openBeach(), {}, {}, NOW).biotoxin);
-  TEST_ASSERT_EQUAL(Verdict::Closed, assessOysters({"1.01", "1.02"}, zones, openBeach(), {}, {}, NOW).biotoxin);
-  TEST_ASSERT_EQUAL(Verdict::Unclear, assessOysters({"1.01", "9.99"}, zones, openBeach(), {}, {}, NOW).biotoxin);
-  TEST_ASSERT_EQUAL(Verdict::Closed, assessOysters({"9.99", "1.02"}, zones, openBeach(), {}, {}, NOW).biotoxin);
+  TEST_ASSERT_EQUAL(Verdict::Clear, assessOysters({"1.01", "1.03"}, zones, openBeach(), {}, false, NOW).biotoxin);
+  TEST_ASSERT_EQUAL(Verdict::Closed, assessOysters({"1.01", "1.02"}, zones, openBeach(), {}, false, NOW).biotoxin);
+  TEST_ASSERT_EQUAL(Verdict::Unclear, assessOysters({"1.01", "9.99"}, zones, openBeach(), {}, false, NOW).biotoxin);
+  TEST_ASSERT_EQUAL(Verdict::Closed, assessOysters({"9.99", "1.02"}, zones, openBeach(), {}, false, NOW).biotoxin);
 }
 
 static void test_assess_pollution_and_vibrio() {
   const std::vector<ShellfishZone> zones{{"1.01", "None"}};
   const std::vector<Polygon> area{square(-122.9, 47.2)};
-  OysterStatus s = assessOysters({"1.01"}, zones, openBeach(), {}, {}, NOW);
+  OysterStatus s = assessOysters({"1.01"}, zones, openBeach(), {}, false, NOW);
   TEST_ASSERT_TRUE(s.known);
   TEST_ASSERT_EQUAL_INT64(NOW, s.fetchedAt);
   TEST_ASSERT_EQUAL(Verdict::Clear, s.pollution);
   TEST_ASSERT_FALSE(s.vibrioArea);
-  TEST_ASSERT_EQUAL(Verdict::Closed, assessOysters({"1.01"}, zones, openBeach(), area, {}, NOW).pollution);
-  TEST_ASSERT_EQUAL(Verdict::Unclear, assessOysters({"1.01"}, zones, openBeach(-122.9, 47.2054), area, {}, NOW).pollution);
-  TEST_ASSERT_TRUE(assessOysters({"1.01"}, zones, openBeach(), {}, area, NOW).vibrioArea);
-  TEST_ASSERT_TRUE(assessOysters({"1.01"}, zones, openBeach(-122.9, 47.2054), {}, area, NOW).vibrioArea);  // near counts
+  TEST_ASSERT_EQUAL(Verdict::Closed, assessOysters({"1.01"}, zones, openBeach(), area, false, NOW).pollution);
+  TEST_ASSERT_EQUAL(Verdict::Unclear, assessOysters({"1.01"}, zones, openBeach(-122.9, 47.2054), area, false, NOW).pollution);
+  // The Vibrio answer is passed through (it's worked out once per restart, with inVibrioArea)
+  TEST_ASSERT_TRUE(assessOysters({"1.01"}, zones, openBeach(), {}, true, NOW).vibrioArea);
+  TEST_ASSERT_TRUE(assessOysters({"1.01"}, zones, ShellfishBeach{}, {}, true, NOW).vibrioArea);
+  TEST_ASSERT_TRUE(inVibrioArea(openBeach(), area));
+  TEST_ASSERT_TRUE(inVibrioArea(openBeach(-122.9, 47.2054), area));  // near counts
+  TEST_ASSERT_FALSE(inVibrioArea(openBeach(-122.9, 47.3), area));
+  ShellfishBeach noPosition = openBeach();
+  noPosition.hasPosition = false;
+  TEST_ASSERT_FALSE(inVibrioArea(noPosition, area));
   // A Closed classification stays closed whatever the areas say
   ShellfishBeach closed = openBeach();
   closed.classification = "Closed";
-  TEST_ASSERT_EQUAL(Verdict::Closed, assessOysters({"1.01"}, zones, closed, {}, {}, NOW).pollution);
+  TEST_ASSERT_EQUAL(Verdict::Closed, assessOysters({"1.01"}, zones, closed, {}, false, NOW).pollution);
   // No beach, or no position to check the areas with: unclear
-  TEST_ASSERT_EQUAL(Verdict::Unclear, assessOysters({"1.01"}, zones, ShellfishBeach{}, {}, {}, NOW).pollution);
+  TEST_ASSERT_EQUAL(Verdict::Unclear, assessOysters({"1.01"}, zones, ShellfishBeach{}, {}, false, NOW).pollution);
   ShellfishBeach nowhere = openBeach();
   nowhere.hasPosition = false;
-  TEST_ASSERT_EQUAL(Verdict::Unclear, assessOysters({"1.01"}, zones, nowhere, {}, {}, NOW).pollution);
+  TEST_ASSERT_EQUAL(Verdict::Unclear, assessOysters({"1.01"}, zones, nowhere, {}, false, NOW).pollution);
 }
 
 // ---- The header's text ----
@@ -340,19 +347,75 @@ static void test_every_six_hours_and_on_double_tap() {
   h.noaa.requested.clear();
   h.now += 6 * HOUR_MS;
   h.service.poll();
-  TEST_ASSERT_EQUAL(4, h.noaa.requested.size());  // only DOH: predictions wait for 00:01
+  TEST_ASSERT_EQUAL(3, h.noaa.requested.size());  // only DOH, without the Vibrio areas: predictions wait for 00:01
   TEST_ASSERT_EQUAL_INT64(h.now, h.service.state().oysters.fetchedAt);
   h.noaa.requested.clear();
   h.now += HOUR_MS;
   h.service.requestRefresh();
   h.service.poll();
-  TEST_ASSERT_EQUAL(4, h.noaa.count("services8\\.arcgis\\.com"));
+  TEST_ASSERT_EQUAL(3, h.noaa.count("services8\\.arcgis\\.com"));
+  TEST_ASSERT_EQUAL(0, h.noaa.count("Vibrio"));
+}
+
+// The Vibrio areas: fetched until they work once, then only the answer is kept until the restart
+static void test_vibrio_areas_once_per_restart_answer_kept() {
+  Harness h;
+  // Lincoln Park sits on a made-up Vibrio area, so the kept answer is visible
+  h.noaa.override["doh-vibrio.json"] =
+      R"({"features":[{"geometry":{"rings":[[[-122.41,47.52],[-122.39,47.52],[-122.39,47.54],[-122.41,47.54],[-122.41,47.52]]]}}]})";
+  h.service.poll();
+  TEST_ASSERT_EQUAL(1, h.noaa.count("Vibrio"));
+  TEST_ASSERT_TRUE(h.service.state().oysters.vibrioArea);
+  TEST_ASSERT_EQUAL(1, h.logged("DOH Vibrio areas: the beach is in one (kept until the next restart)"));
+  TEST_ASSERT_EQUAL(1, h.logged("DOH shellfish data: biotoxin clear, pollution closed, Vibrio area"));
+  for (int i = 0; i < 4; i++) {
+    h.now += 6 * HOUR_MS;
+    h.service.poll();
+  }
+  h.service.requestRefresh();
+  h.service.poll();
+  TEST_ASSERT_EQUAL(1, h.noaa.count("Vibrio"));  // never again
+  TEST_ASSERT_TRUE(h.service.state().oysters.vibrioArea);
+}
+
+// A failed Vibrio download leaves the note off, doesn't fail the rest, and is retried next time
+static void test_vibrio_failure_does_not_block_and_is_retried() {
+  bool down = true;
+  Harness h;
+  h.noaa.fail = [&down](const std::string& r) { return down && r.find("Vibrio") != std::string::npos; };
+  h.service.poll();
+  const OysterStatus& s = h.service.state().oysters;
+  TEST_ASSERT_TRUE(s.known);
+  TEST_ASSERT_EQUAL(Verdict::Closed, s.pollution);
+  TEST_ASSERT_FALSE(s.vibrioArea);
+  TEST_ASSERT_EQUAL(1, h.logged("DOH Vibrio areas unavailable, retrying with the next DOH fetch: DOH: HTTP 500"));
+  TEST_ASSERT_EQUAL(0, h.logged("DOH shellfish data unavailable"));
+  down = false;
+  h.now += 6 * HOUR_MS;
+  h.service.poll();
+  TEST_ASSERT_EQUAL(2, h.noaa.count("Vibrio"));
+  TEST_ASSERT_EQUAL(1, h.logged("DOH Vibrio areas: the beach is not in one"));
+  h.now += 6 * HOUR_MS;
+  h.service.poll();
+  TEST_ASSERT_EQUAL(2, h.noaa.count("Vibrio"));
+}
+
+// Without the beach's position there is nothing to check the areas against: not fetched, tried again
+static void test_vibrio_waits_for_the_beach_position() {
+  Harness h;
+  h.noaa.override["doh-beach-292.json"] = R"({"features":[{"attributes":{"CLASSIFICATION":"Open"}}]})";
+  h.service.poll();
+  TEST_ASSERT_EQUAL(0, h.noaa.count("Vibrio"));
+  h.noaa.override.erase("doh-beach-292.json");
+  h.now += 6 * HOUR_MS;
+  h.service.poll();
+  TEST_ASSERT_EQUAL(1, h.noaa.count("Vibrio"));
 }
 
 static void test_a_failure_keeps_the_last_result_and_is_logged_once() {
   bool down = false;
   Harness h;
-  h.noaa.fail = [&down](const std::string& r) { return down && r.find("Vibrio") != std::string::npos; };
+  h.noaa.fail = [&down](const std::string& r) { return down && r.find("Polluted") != std::string::npos; };
   h.service.poll();
   const int64_t first = h.service.state().oysters.fetchedAt;
   down = true;
@@ -408,6 +471,9 @@ int main(int, char**) {
   RUN_TEST(test_gray_unknown_without_data_or_after_24_hours);
   RUN_TEST(test_fetches_the_four_doh_requests_and_assesses_them);
   RUN_TEST(test_every_six_hours_and_on_double_tap);
+  RUN_TEST(test_vibrio_areas_once_per_restart_answer_kept);
+  RUN_TEST(test_vibrio_failure_does_not_block_and_is_retried);
+  RUN_TEST(test_vibrio_waits_for_the_beach_position);
   RUN_TEST(test_a_failure_keeps_the_last_result_and_is_logged_once);
   RUN_TEST(test_unknown_ids_are_logged_and_unclear);
   RUN_TEST(test_off_without_settings_nothing_is_fetched_from_doh);

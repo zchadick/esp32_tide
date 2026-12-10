@@ -9,7 +9,8 @@
 //    (MMM-TideChartSVG node_helper.js and lib/etss.js, which fetch every 3 hours). The ETSS station is
 //    chosen once, retried on each fetch until it works.
 //  - the oyster warning's DOH data (when zones and a beach are set; shellfish.h): at start, then every
-//    6 hours, the same way. A failure keeps the last result (shown until it is 24 hours old).
+//    6 hours, the same way. A failure keeps the last result (shown until it is 24 hours old). The
+//    Vibrio areas only until they work once: the answer is kept until the next restart.
 // A double tap (requestRefresh) fetches them all right away.
 #pragma once
 
@@ -105,6 +106,8 @@ class TideService {
   std::string etssID_;
   int64_t nextShellfish_ = 0;
   bool shellfishFailing_ = false;
+  bool vibrioKnown_ = false;  // the Vibrio areas have been fetched and checked (once per restart)
+  bool vibrioArea_ = false;   // ...and the beach is in (or near) one
 };
 
 }  // namespace tide

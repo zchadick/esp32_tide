@@ -87,7 +87,10 @@ sets those) and doesn't replace checking DOH before you harvest.
 | No Oyster Warnings | green | Nothing closes oysters. From May through September, at a beach in a Vibrio advisory area, it adds " · Vibrio season" in yellow (DOH advises cooking shellfish harvested then). |
 | Oyster Status Unknown | gray | No data: nothing fetched yet, or the last successful fetch is more than 24 hours old. A failed fetch keeps the last result until then. |
 
-The board fetches at start, every 6 hours (with the storm surge forecast) and on a double tap. Set
+The board fetches at start, every 6 hours (with the storm surge forecast) and on a double tap. The
+Vibrio advisory areas, a bigger download that rarely changes, are fetched only once after each start
+(the board restarts daily), and only the answer for your beach is kept; if that download fails, the
+rest of the warning still shows and it is tried again with the next fetch. Set
 both `CONFIG_SHELLFISH_ZONES` and `CONFIG_SHELLFISH_BEACH`; left out, the warning is off and
 nothing is fetched. To find your IDs, open DOH's
 [ArcGIS services](https://services8.arcgis.com/rGGrs6HCnw87OFOT/ArcGIS/rest/services): in

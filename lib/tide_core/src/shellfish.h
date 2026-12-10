@@ -2,7 +2,8 @@
 // Department of Health's (DOH) shellfish data? Not part of MMM-TideChartSVG.
 //
 // DOH publishes the data behind its Shellfish Safety Map as public ArcGIS feature services
-// (services8.arcgis.com, no key). The board asks for four things, none of which says where it is:
+// (services8.arcgis.com, no key). The board asks for four things, none of which says where it is
+// (the first three on every fetch, the last only until it has worked once, normally at boot):
 //  - the configured biotoxin closure zones, by ZONEID (Biotoxin_Closure_Zones): which species each
 //    zone is closed for (PSP, ASP and DSP biotoxins). DOH updates it when closures change.
 //  - the configured beach, by BEACHID (Recreational_Shellfish_Beaches): its pollution classification
@@ -11,7 +12,10 @@
 //  - every temporary polluted area (Shellfish_Polluted_Areas_view, about 12 polygons, ~19 KB):
 //    sewage spills and the like, checked against the beach's position here.
 //  - every Vibrio advisory area (Vibrio_High_Risk_Area_for_SSmap, 28 polygons, simplified to
-//    ~127 KB): the summer Vibrio advisory, checked against the beach's position here.
+//    ~127 KB): the summer Vibrio advisory, checked against the beach's position here. Only the
+//    answer (in an area or not) is kept, until the next restart: the areas rarely change (last
+//    edited 2025) and the board restarts daily, so the big download happens once a day, not every
+//    6 hours (the user's choice, Dec 2026).
 //
 // The rules, for oysters only, decided with the user:
 //  - Red "Oysters Closed (biotoxin, pollution)" only when the data clearly closes oysters: a zone
@@ -93,10 +97,14 @@ struct OysterStatus {
   bool vibrioArea = false;  // the beach is in (or near) a Vibrio advisory area
 };
 
-// Put the four answers together. `zoneIDs` are the zones asked for: one DOH didn't return is Unclear.
+// Whether the beach is in (or within 100 m of) a Vibrio advisory area. False without a position.
+bool inVibrioArea(const ShellfishBeach& beach, const std::vector<Polygon>& vibrio);
+
+// Put the answers together. `zoneIDs` are the zones asked for: one DOH didn't return is Unclear.
+// `vibrioArea` is inVibrioArea's answer, kept from the first fetch.
 OysterStatus assessOysters(const std::vector<std::string>& zoneIDs, const std::vector<ShellfishZone>& zones,
-                           const ShellfishBeach& beach, const std::vector<Polygon>& polluted,
-                           const std::vector<Polygon>& vibrio, int64_t fetchedAt);
+                           const ShellfishBeach& beach, const std::vector<Polygon>& polluted, bool vibrioArea,
+                           int64_t fetchedAt);
 
 // The header's text, as colored parts
 enum class TextColor { Red, Green, Yellow, Gray };

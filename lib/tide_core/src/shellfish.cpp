@@ -236,12 +236,17 @@ Verdict oysterClassification(const std::string& classification) {
   return Verdict::Unclear;  // Conditionally Open, Unclassified, or anything new
 }
 
+bool inVibrioArea(const ShellfishBeach& beach, const std::vector<Polygon>& vibrio) {
+  return beach.hasPosition && locate(vibrio, beach.lon, beach.lat) != Where::Outside;
+}
+
 OysterStatus assessOysters(const std::vector<std::string>& zoneIDs, const std::vector<ShellfishZone>& zones,
-                           const ShellfishBeach& beach, const std::vector<Polygon>& polluted,
-                           const std::vector<Polygon>& vibrio, int64_t fetchedAt) {
+                           const ShellfishBeach& beach, const std::vector<Polygon>& polluted, bool vibrioArea,
+                           int64_t fetchedAt) {
   OysterStatus s;
   s.known = true;
   s.fetchedAt = fetchedAt;
+  s.vibrioArea = vibrioArea;
   for (const std::string& id : zoneIDs) {
     auto zone = std::find_if(zones.begin(), zones.end(), [&](const ShellfishZone& z) { return z.id == id; });
     s.biotoxin = worse(s.biotoxin, zone == zones.end() ? Verdict::Unclear : oysterBiotoxin(zone->species));
@@ -259,7 +264,6 @@ OysterStatus assessOysters(const std::vector<std::string>& zoneIDs, const std::v
   s.pollution = worse(s.pollution, inPolluted == Where::Inside ? Verdict::Closed
                                    : inPolluted == Where::Near ? Verdict::Unclear
                                                                : Verdict::Clear);
-  s.vibrioArea = locate(vibrio, beach.lon, beach.lat) != Where::Outside;
   return s;
 }
 
