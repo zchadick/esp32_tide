@@ -109,6 +109,16 @@ static void test_labels() {
   TEST_ASSERT_EQUAL_STRING("2026-11-09 13:44", formatLogTime(t, la).c_str());
 }
 
+static void test_clock_colon_blinks_each_second() {
+  const int64_t t = utcMs(2026, 11, 9, 21, 44);  // :00 seconds
+  TEST_ASSERT_TRUE(clockColonShown(t));
+  TEST_ASSERT_TRUE(clockColonShown(t + 999));
+  TEST_ASSERT_FALSE(clockColonShown(t + 1000));
+  TEST_ASSERT_FALSE(clockColonShown(t + 1999));
+  TEST_ASSERT_TRUE(clockColonShown(t + 2000));
+  TEST_ASSERT_FALSE(clockColonShown(t + 59000));
+}
+
 static void test_next_time_of_day() {
   const TimeZone la = zone(LA);
   // 4:00 AM reboot: from 15:30 PST Nov 9 → 4:00 PST Nov 10 = 12:00 UTC
@@ -130,6 +140,7 @@ int main() {
   RUN_TEST(test_daylight_time_switches_at_2am_local);
   RUN_TEST(test_bad_rules_are_errors);
   RUN_TEST(test_labels);
+  RUN_TEST(test_clock_colon_blinks_each_second);
   RUN_TEST(test_next_time_of_day);
   return UNITY_END();
 }

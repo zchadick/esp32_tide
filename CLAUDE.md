@@ -81,7 +81,8 @@ The board runs only what the tide chart needs, and sends as little off the devic
 ### The screen (`src/ui/ui.cpp`)
 
 - Header: the station name (MagicMirror's module header: uppercase, grey, rule under it; `*` for a
-  modeled curve), the date and time at the right.
+  modeled curve), the date and time at the right (the colon blinks each second: a background-colored
+  box covers it in odd seconds, `clockColonShown`).
 - The chart: an `lv_canvas` (800 × 404, buffer in PSRAM) drawn by `chart_raster`, with LVGL labels
   on top for all text. The rotated axis title is drawn into a scratch canvas and rotated by hand
   (LVGL 8 didn't draw a transformed label here).
@@ -178,7 +179,8 @@ README and CLAUDE.md ("Building and flashing the board"); the same pinned toolch
 - **LVGL on macOS:** the `sim` target needs `lib_archive = no`.
 - **Display jitter, internal RAM budget, the 13 MHz pixel clock:** see esp32_ferry's CLAUDE.md
   ("Display jitter"). The display code is unchanged from there. Keep continuous animations off the
-  screen; the chart only redraws on new data and in a narrow strip each minute.
+  screen (the clock's colon blink is the one exception: a few pixels once a second); the chart only
+  redraws on new data and in a narrow strip each minute.
 - **Reading the board's flash** over the CH343 at 460800–921600 baud failed with "serial noise";
   small reads at 115200 work.
 

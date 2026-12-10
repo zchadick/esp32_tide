@@ -209,6 +209,12 @@ std::string formatTime(int64_t utc, const TimeZone& zone) {
   return text;
 }
 
+bool clockColonShown(int64_t utc) {
+  int64_t second = utc / 1000;
+  if (utc < 0 && utc % 1000 != 0) --second;  // floor, for times before 1970
+  return second % 2 == 0;
+}
+
 namespace {
 const char* const kDays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 const char* const kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
