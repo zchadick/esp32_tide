@@ -9,6 +9,12 @@ port of the MagicMirror² module
 (800×480, touch). The board code comes from the sister project
 [esp32_ferry](https://github.com/zchadick/esp32_ferry), and the board setup is the same.
 
+![The screen: Seattle on Sunday at noon, with the observed water level, the storm surge forecast and extreme tide badges](docs/screen.png)
+
+*The screen as drawn by the simulator: Seattle, Sun Nov 22, 2026 at noon, from recorded NOAA and ETSS
+data, with every optional feature on (mean sea level, extreme tide badges, a low storm surge threshold
+so the forecast shows). Made by `tools/readme/make_screen.sh`.*
+
 ## What it shows
 
 - **Header:** the station's name (NOAA's, or your own), with `*` when the station is a subordinate
@@ -52,7 +58,9 @@ high or low still ahead on the chart, the forecast differs from the prediction b
 (higher or lower), the forecast is drawn and those highs and lows show its values. Otherwise the
 chart looks as it does without ETSS. Left out (the default), ETSS is off and nothing is fetched.
 A threshold of 1.0 to 1.5 ft (0.3 to 0.45 m) shows the forecast on stormy days and stays out of
-the way otherwise.
+the way otherwise. For a subordinate station the threshold is compared with its own heights, and its
+height ratios scale the surge too: with ratios above 1, raise the threshold by about the same factor
+to show the forecast as rarely as at the reference station.
 
 The ETSS station is the nearest one with both observations and tides (for a subordinate station,
 nearest its reference station); the log names it. Set `CONFIG_ETSS_STATION` to choose another. The
@@ -67,7 +75,7 @@ Copy `include/config.example.h` to `include/config.local.h` (git ignores it) and
 | Setting | What |
 |---|---|
 | `CONFIG_WIFI_NETWORKS` | Your 2.4 GHz Wi-Fi networks, as `{"name", "password"}` pairs |
-| `CONFIG_STATION_ID` | NOAA station ID (default `"9447130"`, Seattle; subordinate IDs like `"TWC1115"` work too) |
+| `CONFIG_STATION_ID` | NOAA station ID (default `"9447130"`, Seattle; subordinate stations work too) |
 | `CONFIG_STATION_NAME` | Optional: the header text instead of NOAA's name |
 | `CONFIG_TIMEZONE` | POSIX TZ rule, e.g. `"PST8PDT,M3.2.0,M11.1.0"` (examples in the file) |
 | `CONFIG_UNITS` | `"english"` (ft) or `"metric"` (m) |
