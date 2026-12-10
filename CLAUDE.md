@@ -301,5 +301,19 @@ shows the assessment on each fetch.
 ## Open work
 
 - Check on the hardware: colors, the redraw strip each minute (jitter?), memory over a full day.
-- Check the oyster warning on the hardware: the ~127 KB Vibrio download and its parse (time, heap),
-  and the header text's look at 16 px.
+- Check the oyster warning on the hardware: the header text's look at 16 px.
+- **The internal heap's low point dropped with the oyster warning.** On the board (Dec 10, 2026),
+  right after the first fetch (NOAA, ETSS and DOH, 30 s in all): heap 125.7 KB free, but the lowest
+  point since start was 57.5 KB, down from about 89 KB before the feature (PSRAM 6.86 MB free,
+  unchanged). The likely cause is the ~127 KB Vibrio areas response: the body is a `std::string`
+  grown while downloading, and the parse builds the polygons, both while other buffers are live.
+  Still a working margin, and the daily reboot starts clean, but watch the low point over a full day.
+  Possible fixes, smallest first:
+  - put the response body in PSRAM (a PSRAM allocator for the body string, or `reserve` from
+    `getSize()` with a PSRAM-backed buffer), as `json_memory` already does for ArduinoJson;
+  - fetch the Vibrio areas less often: they rarely change (last edited 2025), so once after each
+    daily reboot (and on a double tap) is enough, while zones, the beach and polluted areas keep the
+    6-hour cycle;
+  - ask DOH for coarser Vibrio polygons (`maxAllowableOffset` 0.0003 is ~107 KB; with a strict
+    inside test, no tolerance, it moved 37 beaches across an edge; re-run the all-beaches comparison
+    with the 100 m tolerance before changing it).
