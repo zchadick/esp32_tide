@@ -31,7 +31,8 @@ tide::HttpResponse perform(const std::string& url, const std::string* form, cons
   CURL* curl = curl_easy_init();
   if (!curl) return response;
   const std::string name = recordingName(url, form ? *form : "");
-  // Trust only the root the board trusts for this host. macOS's curl only takes it from a file.
+  // Trust only the root the board trusts for this host (NOAA's also serves DOH's services8.arcgis.com).
+  // macOS's curl only takes it from a file.
   const std::string caFile = (fs::path(caDir) / (isEtss(url) ? "etss_root_ca.pem" : "noaa_root_ca.pem")).string();
   struct curl_slist* headers = curl_slist_append(nullptr, "Accept: application/json");
   curl_easy_setopt(curl, CURLOPT_URL, url.c_str());

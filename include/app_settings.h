@@ -74,6 +74,12 @@ static_assert(CONFIG_ETSS_THRESHOLD > 0, "CONFIG_ETSS_THRESHOLD must be above 0 
 #if defined(CONFIG_ETSS_STATION) && !defined(CONFIG_ETSS_THRESHOLD)
 #error "config.local.h: CONFIG_ETSS_STATION does nothing without CONFIG_ETSS_THRESHOLD"
 #endif
+#if defined(CONFIG_SHELLFISH_ZONES) != defined(CONFIG_SHELLFISH_BEACH)
+#error "config.local.h: set both CONFIG_SHELLFISH_ZONES and CONFIG_SHELLFISH_BEACH, or neither"
+#endif
+#ifdef CONFIG_SHELLFISH_BEACH
+static_assert(CONFIG_SHELLFISH_BEACH > 0, "CONFIG_SHELLFISH_BEACH must be a DOH BEACHID (a number above 0)");
+#endif
 #ifdef CONFIG_EXTREME_LOW
 static_assert(CONFIG_EXTREME_LOW < CONFIG_EXTREME_HIGH, "CONFIG_EXTREME_LOW must be below CONFIG_EXTREME_HIGH");
 #endif
@@ -100,6 +106,14 @@ inline bool appSettings(tide::Settings& settings, tide::ChartOptions& chart, std
   if (settings.etssStation.empty() ||
       settings.etssStation.find_first_not_of("0123456789") != std::string::npos) {
     error = "CONFIG_ETSS_STATION must be a NOAA station ID, e.g. \"9447130\"";
+    return false;
+  }
+#endif
+#ifdef CONFIG_SHELLFISH_ZONES
+  settings.shellfish = true;
+  settings.shellfishBeach = CONFIG_SHELLFISH_BEACH;
+  if (!tide::parseZoneList(CONFIG_SHELLFISH_ZONES, settings.shellfishZones, error)) {
+    error = "CONFIG_SHELLFISH_ZONES: " + error;
     return false;
   }
 #endif

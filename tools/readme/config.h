@@ -1,6 +1,8 @@
 // Settings for the README's screen image (env:readme, tools/readme/make_screen.sh): Seattle, from the
 // test fixtures (Nov 22-23, 2026), with every optional feature on: mean sea level, extreme tide
-// badges and the storm surge forecast (a low threshold, so the fixtures' surge shows). Not for a board.
+// badges, the storm surge forecast (a low threshold, so the fixtures' surge shows) and the oyster
+// warning (DOH's Alki zone and Lincoln Park beach: closed by pollution, as Seattle's beaches are). Not
+// for a board.
 #pragma once
 
 #define CONFIG_WIFI_NETWORKS {{"unused", "unused"}}
@@ -12,3 +14,5 @@
 #define CONFIG_EXTREME_LOW -1.0
 #define CONFIG_EXTREME_HIGH 11.2
 #define CONFIG_ETSS_THRESHOLD 0.75
+#define CONFIG_SHELLFISH_ZONES "91.01"
+#define CONFIG_SHELLFISH_BEACH 292

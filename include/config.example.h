@@ -49,7 +49,7 @@
 #define CONFIG_OBSERVATION_INTERVAL_MS (15 * 60 * 1000)
 
 // ---- Storm surge forecast (ETSS) ----
-// Optional: a height in the chart's units. Every 3 hours the NWS storm surge forecast (ETSS) is
+// Optional: a height in the chart's units. Every 6 hours the NWS storm surge forecast (ETSS) is
 // fetched; when it differs from a coming high or low by at least this much, it is drawn as a muted
 // red dashed line and those highs and lows show forecast values ("12.4* ft"). Left out, ETSS is off
 // and nothing is fetched from slosh.nws.noaa.gov. Suggested: 1.0–1.5 ft (0.3–0.45 m). For a
@@ -59,6 +59,15 @@
 // Optional: NOAA ID of the ETSS station to use. Left out, the nearest one with observations and
 // tides (for a subordinate station, nearest its reference station). The log names the one chosen.
 // #define CONFIG_ETSS_STATION "9447130"
+
+// ---- Oyster warning (Washington State) ----
+// Optional: a line in the header saying whether oysters may be harvested at one beach, from the
+// Washington State Department of Health's shellfish data (biotoxin and pollution closures; README,
+// "Oyster warning"). Set both or neither. Fetched every 6 hours and on a double tap.
+// The DOH biotoxin closure zones (ZONEIDs) over and next to the beach, comma-separated:
+// #define CONFIG_SHELLFISH_ZONES "91.01"  // Alki (Seattle)
+// The DOH beach (BEACHID) whose pollution classification and position are checked:
+// #define CONFIG_SHELLFISH_BEACH 292      // Lincoln Park (Seattle)
 
 // ---- Daily reboot ----
 // The board restarts once a day at this local time (24-hour clock), as a clean slate.

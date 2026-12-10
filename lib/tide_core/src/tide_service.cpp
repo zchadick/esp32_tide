@@ -226,6 +226,36 @@ bool TideService::fetchEtss(int64_t now, std::string& error) {
   return true;
 }
 
+// The four DOH requests, all or nothing: one failure keeps the last result
+bool TideService::fetchShellfish(int64_t now, std::string& error) {
+  bool noResponse = false;
+  std::string body;
+  std::vector<ShellfishZone> zones;
+  ShellfishBeach beach;
+  std::vector<Polygon> polluted, vibrio;
+  if (!get(dohZonesUrl(settings_.shellfishZones), "biotoxin zones", body, error, noResponse, "DOH") ||
+      !parseDohZones(body, zones, error))
+    return false;
+  if (!get(dohBeachUrl(settings_.shellfishBeach), "beach", body, error, noResponse, "DOH") ||
+      !parseDohBeach(body, beach, error))
+    return false;
+  if (!get(DOH_POLLUTED_URL, "polluted areas", body, error, noResponse, "DOH") ||
+      !parseDohPolygons(body, polluted, error))
+    return false;
+  if (!get(DOH_VIBRIO_URL, "Vibrio areas", body, error, noResponse, "DOH") || !parseDohPolygons(body, vibrio, error))
+    return false;
+  for (const std::string& id : settings_.shellfishZones) {
+    if (std::none_of(zones.begin(), zones.end(), [&](const ShellfishZone& z) { return z.id == id; })) {
+      log_(LogLevel::Warn, "DOH: no biotoxin zone " + id + " (check CONFIG_SHELLFISH_ZONES)");
+    }
+  }
+  if (!beach.found) {
+    log_(LogLevel::Warn, "DOH: no beach " + std::to_string(settings_.shellfishBeach) + " (check CONFIG_SHELLFISH_BEACH)");
+  }
+  state_.oysters = assessOysters(settings_.shellfishZones, zones, beach, polluted, vibrio, now);
+  return true;
+}
+
 void TideService::updateEtssVisible(int64_t now) {
   state_.etssVisible = settings_.etss && etssShown(state_.hilo, state_.etss, now, settings_.etssThreshold);
 }
@@ -291,6 +321,23 @@ bool TideService::poll() {
       etssFailing_ = true;
     }
   }
+
+  if (settings_.shellfish && now >= nextShellfish_) {
+    nextShellfish_ = now + settings_.shellfishIntervalMs;
+    std::string error;
+    if (fetchShellfish(now, error)) {
+      if (shellfishFailing_) log_(LogLevel::Info, "DOH shellfish data: working again");
+      shellfishFailing_ = false;
+      log_(LogLevel::Info, "DOH shellfish data: " + describeOysters(state_.oysters));
+      changed = true;
+    } else {
+      if (!shellfishFailing_) {
+        log_(LogLevel::Warn, "DOH shellfish data unavailable, retrying every " +
+                                 std::to_string(settings_.shellfishIntervalMs / MINUTE_MS) + " min: " + error);
+      }
+      shellfishFailing_ = true;
+    }
+  }
   return changed;
 }
 
@@ -298,11 +345,14 @@ void TideService::requestRefresh() {
   nextTides_ = 0;
   nextObservations_ = 0;
   nextEtss_ = 0;
+  nextShellfish_ = 0;
 }
 
 int64_t TideService::nextDue() const {
-  const int64_t due = std::min(nextTides_, nextObservations_);
-  return settings_.etss ? std::min(due, nextEtss_) : due;
+  int64_t due = std::min(nextTides_, nextObservations_);
+  if (settings_.etss) due = std::min(due, nextEtss_);
+  if (settings_.shellfish) due = std::min(due, nextShellfish_);
+  return due;
 }
 
 }  // namespace tide

@@ -9,17 +9,19 @@ port of the MagicMirror² module
 (800×480, touch). The board code comes from the sister project
 [esp32_ferry](https://github.com/zchadick/esp32_ferry), and the board setup is the same.
 
-![The screen: Seattle on Sunday at noon, with the observed water level, the storm surge forecast and extreme tide badges](docs/screen.png)
+![The screen: Seattle on Sunday at noon, with the oyster warning, the observed water level, the storm surge forecast and extreme tide badges](docs/screen.png)
 
 *The screen as drawn by the simulator: Seattle, Sun Nov 22, 2026 at noon, from recorded NOAA and ETSS
 data, with every optional feature on (mean sea level, extreme tide badges, a low storm surge threshold
-so the forecast shows). Made by `tools/readme/make_screen.sh`.*
+so the forecast shows, and the oyster warning for Seattle's Lincoln Park beach, from DOH data recorded
+Dec 10, 2026). Made by `tools/readme/make_screen.sh`.*
 
 ## What it shows
 
 - **Header:** the station's name (NOAA's, or your own), with `*` when the station is a subordinate
-  station whose curve is modeled from a reference station. The date and time at the right (the
-  colon blinks each second).
+  station whose curve is modeled from a reference station; it turns blue while a fetch runs. The
+  date and time at the right (the colon blinks each second). In between, the optional
+  [oyster warning](#oyster-warning-washington-state).
 - **The tide curve** for today and tomorrow (local midnight to midnight). Hours already past are
   grey; the shading under the curve fades toward the bottom. With a mean sea level set, the shading
   is blue above it and sand-colored below, with a dashed MSL line.
@@ -53,7 +55,7 @@ water level is the reference station's, corrected the same way.
 ### Storm surge forecast (ETSS)
 
 Works as in MMM-TideChartSVG (see its README, "Storm surge forecast (ETSS)"). Set
-`CONFIG_ETSS_THRESHOLD` to a height in the chart's units. Every 3 hours the board fetches the
+`CONFIG_ETSS_THRESHOLD` to a height in the chart's units. Every 6 hours the board fetches the
 forecast (and on a double tap) from the [ETSS 2.0 page](https://slosh.nws.noaa.gov/etsurge2.0/)'s data files. If, at any
 high or low still ahead on the chart, the forecast differs from the prediction by at least that much
 (higher or lower), the forecast is drawn and those highs and lows show its values. Otherwise the
@@ -68,6 +70,32 @@ nearest its reference station); the log names it. Set `CONFIG_ETSS_STATION` to c
 forecast's offset (its forecast minus its own tide, hourly) is added to NOAA's prediction; for a
 subordinate station, to the reference station's prediction before the station's corrections. ETSS
 data isn't a documented API, so if it fails the chart simply goes without it.
+
+### Oyster warning (Washington State)
+
+Optional, and only for Washington State: a line in the header, between the station name and the
+date, that says whether oysters may be harvested at one beach, from the Washington State Department
+of Health's (DOH) shellfish data, the data behind its
+[Shellfish Safety Map](https://doh.wa.gov/shellfishsafety). It covers biotoxin closures (red tide
+and others) and pollution closures, for oysters only. It is not the law on harvest seasons (WDFW
+sets those) and doesn't replace checking DOH before you harvest.
+
+| Text | Color | When |
+|---|---|---|
+| Oysters Closed (biotoxin) / (pollution) / (biotoxin, pollution) | red | DOH's data clearly closes oysters: a biotoxin zone closed for all species, a beach classified Closed, or a beach inside a temporary polluted area. Red wins over anything else. |
+| Oysters: Check DOH (biotoxin) / (pollution) / (both) | yellow | The board has data, but it isn't clearly closed or clearly open: a Conditionally Open or Unclassified beach, a species list or classification the board doesn't know, a zone or beach DOH didn't return, or a beach just outside (within 100 m of) a polluted area. |
+| No Oyster Warnings | green | Nothing closes oysters. From May through September, at a beach in a Vibrio advisory area, it adds " · Vibrio season" in yellow (DOH advises cooking shellfish harvested then). |
+| Oyster Status Unknown | gray | No data: nothing fetched yet, or the last successful fetch is more than 24 hours old. A failed fetch keeps the last result until then. |
+
+The board fetches at start, every 6 hours (with the storm surge forecast) and on a double tap. Set
+both `CONFIG_SHELLFISH_ZONES` and `CONFIG_SHELLFISH_BEACH`; left out, the warning is off and
+nothing is fetched. To find your IDs, open DOH's
+[ArcGIS services](https://services8.arcgis.com/rGGrs6HCnw87OFOT/ArcGIS/rest/services): in
+`Recreational_Shellfish_Beaches` look up your beach's `BEACHID` (query by `BEACHNAME`), and in
+`Biotoxin_Closure_Zones` the `ZONEID`s of the zones over and next to it (`C_ZNAME` is the zone's
+name; DOH's map shows the zones). For Seattle's Lincoln Park: beach `292`, zone `"91.01"` (Alki).
+Zones are asked for by ID and the beach by ID; the polluted and Vibrio areas come whole and are
+checked on the board, so the board never sends its location.
 
 ## Settings
 
@@ -87,6 +115,8 @@ Copy `include/config.example.h` to `include/config.local.h` (git ignores it) and
 | `CONFIG_OBSERVATION_INTERVAL_MS` | Observation fetches, default 15 min (at least 6) |
 | `CONFIG_ETSS_THRESHOLD` | Optional: show the [storm surge forecast](#storm-surge-forecast-etss) when it differs from a coming high or low by this much, e.g. `1.25` ft. Left out: off |
 | `CONFIG_ETSS_STATION` | Optional: NOAA ID of the ETSS station to use (default: the nearest) |
+| `CONFIG_SHELLFISH_ZONES` | Optional, with `CONFIG_SHELLFISH_BEACH`: DOH biotoxin zone IDs for the [oyster warning](#oyster-warning-washington-state), comma-separated, e.g. `"91.01"`. Left out: off |
+| `CONFIG_SHELLFISH_BEACH` | Optional, with `CONFIG_SHELLFISH_ZONES`: the DOH beach ID, e.g. `292` |
 | `CONFIG_DAILY_REBOOT_*` | Daily restart, default 4:00 AM local time |
 | `CONFIG_SCREEN_OFF_*`, `CONFIG_SCREEN_ON_*` | Backlight off at night, default midnight–6:00 AM (a double tap wakes it) |
 | `CONFIG_TOUCH_REFRESH_COOLDOWN_MS` | Minimum time between double-tap fetches, default 30 s |
@@ -123,7 +153,9 @@ details (ports, switch, download mode, watching the log).
 
 - The time zone is a POSIX TZ rule, not an IANA name.
 - The chart fills the screen (no width/height settings); the now-line moves once a minute.
-- The header also shows the date and time; the station name turns yellow while fetching.
+- The header also shows the date and time; the station name turns blue while fetching.
+- The storm surge forecast is fetched every 6 hours, not 3.
+- The oyster warning is this project's own.
 
 ## Limitations
 
@@ -132,12 +164,16 @@ details (ports, switch, download mode, watching the log).
 - 2.4 GHz Wi-Fi only (the ESP32-S3 has no 5 GHz).
 - The storm surge forecast is for winter storms, not hurricanes, and is no substitute for NWS
   warnings. Its data comes from the ETSS page's own files, which may change without notice.
+- The oyster warning covers Washington State only (DOH's data), oysters only, and only biotoxin and
+  pollution closures, not WDFW's harvest seasons. DOH's beach layer has its own biotoxin and season
+  fields, but they were found out of date, so the board takes biotoxins from DOH's closure zones.
 
 ## Privacy
 
 The board talks only to your router (Wi-Fi, DHCP, DNS), the time servers (SNTP), NOAA's API over
 HTTPS, and, only with `CONFIG_ETSS_THRESHOLD` set, the ETSS data files at `slosh.nws.noaa.gov`
-over HTTPS. No analytics or other services. The serial log goes only over the USB cable.
+over HTTPS, and, only with the oyster warning set, DOH's shellfish data at `services8.arcgis.com`
+over HTTPS (by zone and beach ID, never the board's location). No analytics or other services. The serial log goes only over the USB cable.
 
 ## License
 

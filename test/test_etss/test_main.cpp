@@ -49,7 +49,7 @@ static StationQuery query(const char* id) {
 }
 
 // The service with ETSS on. Observations are fetched only once a day here, so that after the first
-// poll, a poll 3 hours later runs only the ETSS fetch (the predictions wait for 00:01).
+// poll, a poll one ETSS cycle (6 hours) later runs only the ETSS fetch (the predictions wait for 00:01).
 struct Harness {
   FakeNoaa noaa;
   int64_t now;
@@ -76,11 +76,11 @@ struct Harness {
     return s;
   }
 
-  // Poll now, then 3 hours later with only the ETSS requests recorded
+  // Poll now, then one ETSS cycle later with only the ETSS requests recorded
   void pollTwice() {
     service.poll();
     noaa.requested.clear();
-    now += 3 * HOUR_MS;
+    now += ETSS_INTERVAL_MS;
     service.poll();
   }
 
@@ -290,7 +290,7 @@ static void test_fails_if_any_request_fails_or_no_forecast_for_the_station() {
     Harness h("9447130");
     h.noaa.fail = [failing](const std::string& r) { return r.find(failing) != std::string::npos; };
     h.service.poll();
-    TEST_ASSERT_EQUAL(1, h.logged(std::string("ETSS surge forecast unavailable, retrying every 180 min: ") +
+    TEST_ASSERT_EQUAL(1, h.logged(std::string("ETSS surge forecast unavailable, retrying every 360 min: ") +
                                   (std::string(failing) == "getData" ? "ETSS: HTTP 500" : "NOAA: HTTP 500")));
     TEST_ASSERT_EQUAL(0, h.service.state().etss.size());
   }
@@ -308,9 +308,9 @@ static void test_chooses_the_station_once_retried_until_it_works_then_only_the_f
   TEST_ASSERT_EQUAL(1, h.logged("ETSS surge forecast unavailable"));
   TEST_ASSERT_EQUAL(0, h.service.state().etss.size());
   down = false;
-  h.now += 3 * HOUR_MS;
+  h.now += ETSS_INTERVAL_MS;
   h.service.poll();
-  h.now += 3 * HOUR_MS;
+  h.now += ETSS_INTERVAL_MS;
   h.service.poll();
   TEST_ASSERT_TRUE(h.service.state().etss.size() > 400);
   TEST_ASSERT_EQUAL(2, h.noaa.count("master\\.csv"));  // the failed try and the one that worked
@@ -327,7 +327,7 @@ static void test_a_failure_keeps_the_last_curve() {
   const size_t n = h.service.state().etss.size();
   TEST_ASSERT_TRUE(n > 400);
   down = true;
-  h.now += 3 * HOUR_MS;
+  h.now += ETSS_INTERVAL_MS;
   h.service.poll();
   TEST_ASSERT_EQUAL(n, h.service.state().etss.size());
 }
@@ -343,7 +343,7 @@ static void test_without_a_threshold_nothing_is_fetched_from_etss() {
 static void test_next_due_includes_the_etss_cycle() {
   Harness h("9447130");
   h.service.poll();
-  TEST_ASSERT_EQUAL_INT64(NOW + 3 * HOUR_MS, h.service.nextDue());  // before 00:01 and the daily observations
+  TEST_ASSERT_EQUAL_INT64(NOW + ETSS_INTERVAL_MS, h.service.nextDue());  // before 00:01 and the daily observations
 }
 
 // ---- Shown or not (the module's updateEtssVisible: etssShown with the threshold) ----

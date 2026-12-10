@@ -1,4 +1,5 @@
-// The screen: station name and clock at the top, the two-day tide chart below (800x480).
+// The screen: station name, the oyster warning (optional) and the clock at the top, the two-day tide
+// chart below (800x480).
 // Shared by the board and the simulator; it only uses LVGL and the tide state.
 #pragma once
 
@@ -11,16 +12,19 @@
 namespace ui {
 
 // Build the screen's widgets (once, after LVGL and the display are set up). `stationName` is the
-// name setting ("" for NOAA's), `stationID` is shown until NOAA's name is known.
-void create(const tide::ChartOptions& options, const std::string& stationName, const std::string& stationID);
+// name setting ("" for NOAA's), `stationID` is shown until NOAA's name is known. `oysterWarning`: show
+// the oyster warning between the name and the date (the DOH settings are set).
+void create(const tide::ChartOptions& options, const std::string& stationName, const std::string& stationID,
+            bool oysterWarning);
 
-// Show new data (redraws the whole chart). `now` is UTC ms.
+// Show new data (redraws the whole chart and updates the oyster warning). `now` is UTC ms.
 void show(const tide::TideState& state, int64_t now);
 
-// Keep the clock and the now-line current: call often. Redraws only when the minute changes.
+// Keep the clock, the now-line and the oyster warning (its 24-hour expiry, the Vibrio season)
+// current: call often. Redraws only when the minute changes.
 void tick(int64_t now);
 
-// The station name turns yellow while new data is loading
+// The station name turns blue while new data is loading
 void setLoading(bool loading);
 
 // A message in place of the chart (e.g. "Connecting to Wi-Fi…"), before the first data arrives

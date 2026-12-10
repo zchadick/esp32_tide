@@ -1,5 +1,7 @@
 // The root certificate NOAA's Tides & Currents API chains to: DigiCert Global Root G2
 // (valid until 2038-01-15). api.tidesandcurrents.noaa.gov → DigiCert Global G2 TLS RSA SHA256 2020 CA1 → this root.
+// The Washington DOH's shellfish data (services8.arcgis.com, the oyster warning) chains to the same
+// intermediate and root (checked Dec 2026), so it is checked against this root too.
 // The board trusts only this root, and the simulator passes it to curl.
 // SHA-256 fingerprint: CB:3C:CB:B7:60:31:E5:E0:13:8F:8D:D3:9A:23:F9:DE:47:FF:C3:5E:43:C1:14:4C:EA:27:D4:6A:5A:B1:CB:5F
 #pragma once
