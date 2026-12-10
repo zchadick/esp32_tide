@@ -203,11 +203,12 @@ void placeNowLabel() {
     for (const std::pair<const std::string*, float> line : {std::make_pair(&h.time, h.line1), std::make_pair(&h.height, h.line2)}) {
       const float tw = textWidth(*line.first, &font_label) + (line.first == &h.height && h.extreme != tide::ExtremeKind::None ? 16 : 0);
       const float x = g_chart.scale.gutter + h.labelX - tw / 2;
-      const float top = line.second - ascent(&font_label);
-      taken.push_back(tide::Box{x, top, x + tw, top + lineH});
+      const float pad = line.first == &h.height && h.extreme != tide::ExtremeKind::None ? 1 : 0;  // a badge's padding
+      const float top = line.second - ascent(&font_label) - pad;
+      taken.push_back(tide::Box{x, top, x + tw, top + lineH + 2 * pad});
     }
   }
-  const float top = tide::clearTop(left, left + w, g_overlay.labelY - ascent(&font_label), lineH, taken, 2,
+  const float top = tide::clearTop(left, left + w, g_overlay.labelY - ascent(&font_label), lineH, taken, 5,
                                    g_geometry.overlayTopMin - ascent(&font_label),
                                    g_chart.scale.axis - g_geometry.overlayBottomGap - ascent(&font_label));
   lv_obj_set_pos(g_nowLabel, static_cast<lv_coord_t>(std::lround(left)), static_cast<lv_coord_t>(CHART_Y + std::lround(top)));
@@ -450,7 +451,12 @@ void show(const tide::TideState& state, int64_t now) {
       if (p.t >= state.window.start && p.t <= state.window.end) data.etss.push_back(p);
     }
   }
-  data.hilo = tide::shownExtremes(state.hilo, data.observations, data.etss);
+  // Only the window's highs and lows (NOAA sends just those; a replay may send more)
+  tide::Points hilo;
+  for (const tide::Point& p : state.hilo) {
+    if (p.t >= state.window.start && p.t <= state.window.end) hilo.push_back(p);
+  }
+  data.hilo = tide::shownExtremes(hilo, data.observations, data.etss);
   g_chart = tide::buildChart(data, g_options, g_geometry);
   g_curve = state.curve;
   g_latest = data.observations.empty() ? tide::Point{} : data.observations.back();

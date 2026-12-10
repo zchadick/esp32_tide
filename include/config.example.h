@@ -52,7 +52,9 @@
 // Optional: a height in the chart's units. Every 3 hours the NWS storm surge forecast (ETSS) is
 // fetched; when it differs from a coming high or low by at least this much, it is drawn as a muted
 // red dashed line and those highs and lows show forecast values ("12.4* ft"). Left out, ETSS is off
-// and nothing is fetched from slosh.nws.noaa.gov. Suggested: 1.0–1.5 ft (0.3–0.45 m).
+// and nothing is fetched from slosh.nws.noaa.gov. Suggested: 1.0–1.5 ft (0.3–0.45 m). For a
+// subordinate station the threshold applies to its own heights, which scale the surge by its height
+// ratios: with ratios above 1, raise it (e.g. ×1.31 at highs → about 1.75 ft instead of 1.25).
 // #define CONFIG_ETSS_THRESHOLD 1.25
 // Optional: NOAA ID of the ETSS station to use. Left out, the nearest one with observations and
 // tides (for a subordinate station, nearest its reference station). The log names the one chosen.

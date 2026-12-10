@@ -52,6 +52,7 @@ The board runs only what the tide chart needs, and sends as little off the devic
 | `src/board/` | Board firmware: `display` (CH422G, RGB panel, LVGL driver), `network` (Wi-Fi, SNTP, HTTPS), `touch` (GT911), `main` (UI loop and network task). |
 | `include/` | `config.example.h` (committed), `config.local.h` (git-ignored), `app_settings.h`, `lv_conf.h`, `noaa_root_ca.h`, `etss_root_ca.h`. |
 | `test/` | Unity tests (`test_*/test_main.cpp`), `fake_noaa.h`, and `fixtures/`: real NOAA responses copied from MMM-TideChartSVG's tests. |
+| `tools/readme/` | The README's screen image: `config.h` (Seattle, every feature on) and `make_screen.sh` (builds `env:readme`, replays the fixtures, writes `docs/screen.png`). |
 | `tools/fonts/` | `build.mjs` turns Roboto Condensed and two Font Awesome arrows into LVGL fonts (`npm install && npm run build`). |
 
 ### tide_core modules
@@ -100,6 +101,7 @@ PlatformIO runs from the project-local virtual environment, and packages downloa
 .pio/build/sim/program --replay test/fixtures --station 9445958 --at "2026-11-09 23:00"   # replay
 .pio/build/sim/program --replay test/fixtures --station 9445882 --at "2026-11-22 12:00"   # subordinate
 .pio/build/sim/program --record sim/recordings/<name>   # live, saving responses for replay
+tools/readme/make_screen.sh                     # the README's screen image → docs/screen.png
 .venv/bin/pio run -e esp32s3 -t upload --upload-port <port>   # build and flash the board
 .venv/bin/pio device monitor -e esp32s3 --port <port>          # the board's log
 ```
@@ -123,6 +125,11 @@ README and CLAUDE.md ("Building and flashing the board"); the same pinned toolch
 
 - **Keep README.md up to date.** Any change to behavior, settings or defaults, setup, build or flash
   steps, display rules, or limitations updates README.md in the same commit.
+- **Keep the README's screen image up to date.** Any change that alters what the screen looks like
+  (layout, colors, fonts, labels, a new or changed chart feature) reruns `tools/readme/make_screen.sh`
+  and commits the new `docs/screen.png` with it. The image should show every chart feature: when one
+  is added, turn it on in `tools/readme/config.h`, or make up data for it if the fixtures can't show
+  it (and say so in the README's caption). Look at the image before committing.
 - **Keep the Mac awake during hardware testing (macOS only).** When testing on the board (flashing,
   watching the serial log, or a test build the user watches on the screen), start `caffeinate -dis`
   in the background first, and stop it as soon as that testing is finished.

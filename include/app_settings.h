@@ -1,9 +1,12 @@
-// The settings from config.local.h (or the example's placeholders if it doesn't exist yet), turned
+// The settings from config.local.h (or the example's placeholders if it doesn't exist yet; or
+// tools/readme/config.h for the README's screen image), turned
 // into the tide logic's settings. Settings that can be checked at compile time stop the build;
 // the time zone is checked at start-up and an error is shown on screen.
 #pragma once
 
-#if __has_include("config.local.h")
+#if defined(TIDE_README_SCREEN)
+#include "../tools/readme/config.h"  // the README's screen image (env:readme)
+#elif __has_include("config.local.h")
 #include "config.local.h"
 #else
 #warning "include/config.local.h not found: using the placeholder values in config.example.h"
