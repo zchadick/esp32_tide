@@ -168,6 +168,16 @@ README and CLAUDE.md ("Building and flashing the board"); the same pinned toolch
   paths to `lv_font_conv` (it copies its command line into each file).
 - **Screen layout** constants live at the top of `src/ui/ui.cpp`. After a layout change, check the
   replays above (Bremerton with and without MSL and extremes, and Eagle Harbor).
+- **Keep the firmware's software up to date with every flash.** Before each flash, check for newer
+  releases of the toolchain and libraries (the pioarduino platform and Arduino core / ESP-IDF, LVGL,
+  ArduinoJson, and the PlatformIO packages in `.pio-core/`), and update to them, so the board never
+  runs legacy software with known security holes. Security fixes (mbedTLS, Wi-Fi, lwIP) matter most,
+  since the board makes HTTPS requests. If an update breaks something or needs a larger change (e.g.
+  LVGL 8 → 9), say so and ask before taking it; note anything held back, and why, in "Open work".
+  Also check the TLS root certificates' expiry dates.
+- **Read the code, not only the docs.** Some behavior is documented only in comments in the code.
+  When debugging or explaining what the board does, especially anything on the display, read the
+  whole repository, comments included, rather than relying on README.md and this file alone.
 
 ## Things that differ from MMM-TideChartSVG
 
@@ -400,6 +410,9 @@ naming each. Watch the logged heap minimum at the same time.
 - Check on the hardware: colors, jitter during fetches and the redraw strip each minute (see
   "Display jitter": ask the user, it isn't logged), memory over a full day.
 - Check the oyster warning on the hardware: the header text's look at 16 px.
+- **LVGL 9 held back.** LVGL 9.6.1 is out (checked Dec 28, 2026); the board stays on 8.4.0 because
+  9 changes the API (display driver, canvas, image formats), a larger port the user hasn't approved
+  yet. The pioarduino platform (61.04.00) and ArduinoJson were current then.
 - **The internal heap's low point dropped with the oyster warning.** On the board (Dec 10, 2026),
   right after the first fetch (NOAA, ETSS and DOH, 30 s in all): heap 125.7 KB free, but the lowest
   point since start was 57.5 KB, down from about 89 KB before the feature (PSRAM 6.86 MB free,

@@ -11,7 +11,9 @@
 #include <vector>
 
 #include "chart_raster.h"
+#include "easter_egg.h"
 #include "shellfish.h"
+#include "egg/egg_image.h"
 #include "fonts/fonts.h"
 
 namespace ui {
@@ -601,5 +603,76 @@ void showCover(int64_t color) {
   lv_obj_set_style_bg_color(cover, lv_color_hex(static_cast<uint32_t>(color)), 0);
   lv_obj_clear_flag(cover, LV_OBJ_FLAG_HIDDEN);
 }
+
+bool hasChart() { return g_haveChart; }
+
+// ---- EASTER EGG: see lib/tide_core/src/easter_egg.h (its only documentation, on purpose) ----
+// A full-screen canvas on the top layer, above the chart (and above showCover's cover, which is why
+// the board ends the egg before the reboot flash). Its two buffers come from PSRAM (malloc puts
+// blocks this big there) only while it shows: the decoded poster, and the frame being shown.
+namespace {
+lv_obj_t* g_eggCanvas = nullptr;
+uint16_t* g_eggPoster = nullptr;
+lv_color_t* g_eggFrame = nullptr;
+uint32_t g_eggStarted = 0, g_eggDuration = 0, g_eggNextFrame = 0;
+tide::EggRandom g_eggRandom(1);
+
+void eggDrawFrame(uint32_t nowMs) {
+  const tide::GlitchFrame f = tide::planGlitchFrame(g_eggRandom);
+  // The screen behind is the chart's canvas (the header's text isn't in it, so it shows as black)
+  const uint16_t* behind = g_haveChart ? reinterpret_cast<const uint16_t*>(g_pixels) : nullptr;
+  tide::renderGlitchFrame(f, g_eggPoster, behind, CHART_Y, CHART_H, reinterpret_cast<uint16_t*>(g_eggFrame));
+  lv_obj_invalidate(g_eggCanvas);
+  g_eggNextFrame = nowMs + f.holdMs;
+}
+}  // namespace
+
+static_assert(sizeof(lv_color_t) == sizeof(uint16_t), "the egg's frames are RGB565");
+
+void eggStart(uint32_t nowMs, uint32_t durationMs, uint32_t seed) {
+  if (g_eggCanvas != nullptr) return;
+  const size_t pixels = static_cast<size_t>(tide::EGG_W) * tide::EGG_H;
+  g_eggPoster = static_cast<uint16_t*>(malloc(sizeof(uint16_t) * pixels));
+  g_eggFrame = static_cast<lv_color_t*>(malloc(sizeof(lv_color_t) * pixels));
+  if (g_eggPoster == nullptr || g_eggFrame == nullptr ||
+      !tide::decodeEggImage(EGG_IMAGE_RLE, EGG_IMAGE_RLE_LEN, g_eggPoster, pixels)) {
+    free(g_eggPoster);
+    free(g_eggFrame);
+    g_eggPoster = nullptr;
+    g_eggFrame = nullptr;
+    return;
+  }
+  g_eggRandom = tide::EggRandom(seed);
+  g_eggCanvas = lv_canvas_create(lv_layer_top());
+  lv_canvas_set_buffer(g_eggCanvas, g_eggFrame, tide::EGG_W, tide::EGG_H, LV_IMG_CF_TRUE_COLOR);
+  lv_obj_set_pos(g_eggCanvas, 0, 0);
+  lv_obj_clear_flag(g_eggCanvas, LV_OBJ_FLAG_CLICKABLE);
+  g_eggStarted = nowMs;
+  g_eggDuration = durationMs;
+  eggDrawFrame(nowMs);
+}
+
+bool eggTick(uint32_t nowMs) {
+  if (g_eggCanvas == nullptr) return false;
+  if (nowMs - g_eggStarted >= g_eggDuration) {
+    eggStop();
+    return false;
+  }
+  if (static_cast<int32_t>(nowMs - g_eggNextFrame) >= 0) eggDrawFrame(nowMs);
+  return true;
+}
+
+void eggStop() {
+  if (g_eggCanvas == nullptr) return;
+  lv_obj_del(g_eggCanvas);
+  g_eggCanvas = nullptr;
+  free(g_eggPoster);
+  free(g_eggFrame);
+  g_eggPoster = nullptr;
+  g_eggFrame = nullptr;
+  lv_obj_invalidate(lv_scr_act());
+}
+
+bool eggShowing() { return g_eggCanvas != nullptr; }
 
 }  // namespace ui
