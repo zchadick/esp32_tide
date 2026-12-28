@@ -37,4 +37,17 @@ void showWifiNotice(const std::string& text);
 // Used for black while the screen is off at night and for the flash before the daily reboot.
 void showCover(int64_t color);
 
+// EASTER EGG (read lib/tide_core/src/easter_egg.h first; deliberately not documented elsewhere): the
+// "O-BEE" poster over the whole screen, glitching on purpose, for `durationMs`. `nowMs` is a steady
+// clock (millis()); `seed` varies the glitches. Does nothing if PSRAM can't spare its two buffers.
+void eggStart(uint32_t nowMs, uint32_t durationMs, uint32_t seed);
+// Call often while it shows: draws the next glitched frame when due. Returns false once it has ended.
+bool eggTick(uint32_t nowMs);
+// End it now (the chart is back as it was)
+void eggStop();
+bool eggShowing();
+
+// Whether a chart is on screen (false while only a status message shows)
+bool hasChart();
+
 }  // namespace ui

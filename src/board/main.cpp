@@ -18,6 +18,7 @@
 #include <ArduinoJson.h>
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
+#include <esp_random.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -28,6 +29,7 @@
 
 #include "app_settings.h"
 #include "display.h"
+#include "easter_egg.h"
 #include "json_memory.h"
 #include "manual_refresh.h"
 #include "network.h"
@@ -83,6 +85,10 @@ int64_t g_restartClockBase = 0;  // UTC ms at millis() == 0, roughly
 
 bool g_screenLit = true;
 std::atomic<bool> g_wakeRequested{false};  // a double tap while dark
+
+// EASTER EGG (see lib/tide_core/src/easter_egg.h; on purpose not documented anywhere else)
+tide::EasterEggSchedule* g_egg = nullptr;
+std::atomic<bool> g_eggDismissed{false};  // a double tap while it shows
 
 void postStatus(const std::string& text) {
     xSemaphoreTake(g_mail.lock, portMAX_DELAY);
@@ -257,6 +263,7 @@ void checkTouch(uint32_t now) {
     const bool touched = board::touchRead(x, y);
     if (!doubleTap.update(touched, x, y, now)) return;
     if (!g_screenLit) g_wakeRequested = true;
+    if (ui::eggShowing()) g_eggDismissed = true;
     if (!board::timeValid() || g_loading || g_manualRefresh) {
         logLine(tide::LogLevel::Debug, "double tap ignored (not ready or already fetching)");
     } else if (!gate.tryStart(now)) {
@@ -329,6 +336,43 @@ void updateScreen() {
     }
 }
 
+// EASTER EGG: when the "O-BEE" poster shows (lib/tide_core/src/easter_egg.h has the whole story).
+// Never in the night's off hours (even woken: falling due then picks a new time); otherwise it waits
+// while a fetch runs or one is asked for, during the reboot flash, and before the first chart. Any of
+// those, or a double tap, ends a showing early. UI task only.
+void updateEgg(uint32_t now) {
+    if (!tide::EASTER_EGG_ENABLED || g_egg == nullptr) return;
+    xSemaphoreTake(g_mail.lock, portMAX_DELAY);
+    const int64_t rebootAt = g_mail.rebootAt;
+    xSemaphoreGive(g_mail.lock);
+    const bool clockSet = board::timeValid();
+    const bool flashing = clockSet && rebootAt > 0 && tide::flashColorAt(board::nowMs(), rebootAt) >= 0;
+    const bool blocked = !g_screenLit || g_loading || g_manualRefresh || flashing || !ui::hasChart();
+    if (ui::eggShowing()) {
+        if (blocked || g_eggDismissed.exchange(false)) {
+            ui::eggStop();
+            logLine(tide::LogLevel::Debug, "easter egg: ended early");
+        } else {
+            ui::eggTick(now);
+        }
+        return;
+    }
+    g_eggDismissed = false;
+    if (!g_egg->due(now)) return;
+    if (!clockSet || tide::inScreenOffHours(board::nowMs(), screenHours(), g_settings.zone)) {
+        g_egg->postpone(now);
+        logLine(tide::LogLevel::Debug, "easter egg: due at night or before the clock is set, next in " +
+                                           std::to_string((g_egg->nextAt() - now) / 60000) + " min");
+        return;
+    }
+    if (blocked) return;  // try again in a moment
+    const uint32_t duration = g_egg->begin(now);
+    ui::eggStart(now, duration, g_egg->random().next());
+    logLine(tide::LogLevel::Info, "easter egg: shown for " + std::to_string(duration) + " ms" +
+                                      (ui::eggShowing() ? "" : " (failed: no PSRAM for its buffers)") + ", next in " +
+                                      std::to_string((g_egg->nextAt() - now) / 60000) + " min");
+}
+
 }  // namespace
 
 void setup() {
@@ -344,6 +388,16 @@ void setup() {
     const bool settingsOk = appSettings(g_settings, g_chartOptions, g_settingsError);
     if (!settingsOk) Serial.printf("Settings: %s\n", g_settingsError.c_str());
     g_schedule = new tide::ScreenSchedule(screenHours(), g_settings.zone);
+    if (tide::EASTER_EGG_ENABLED) {
+#ifdef BOARD_TEST_EGG_EVERY_MIN
+        // Testing only: the easter egg every this many minutes
+        constexpr uint32_t kEggGap = BOARD_TEST_EGG_EVERY_MIN * 60000u;
+        g_egg = new tide::EasterEggSchedule(esp_random(), millis(), kEggGap, kEggGap);
+        Serial.printf("test build: easter egg every %d min\n", BOARD_TEST_EGG_EVERY_MIN);
+#else
+        g_egg = new tide::EasterEggSchedule(esp_random(), millis());
+#endif
+    }
 
     // After the daily reboot, the restart note gives the time and any wake (read once, then cleared)
     const esp_reset_reason_t reason = esp_reset_reason();
@@ -420,6 +474,7 @@ void loop() {
         lastScreenCheck = now;
         updateScreen();
     }
+    updateEgg(now);
 
     if (now - lastMemoryLog >= 60000) {
         lastMemoryLog = now;

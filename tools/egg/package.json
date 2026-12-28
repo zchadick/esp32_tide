@@ -1,0 +1,11 @@
+{
+  "name": "esp32-tide-egg",
+  "private": true,
+  "description": "Turns egg.svg into the easter egg's poster (src/ui/egg/egg_image.cpp); see lib/tide_core/src/easter_egg.h",
+  "scripts": {
+    "build": "node make_image.mjs"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}
