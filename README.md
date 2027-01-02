@@ -139,9 +139,27 @@ cp include/config.example.h include/config.local.h      # then edit it
 .venv/bin/pio run -e esp32s3 -t upload --upload-port <port>
 ```
 
-The first build downloads the board's platform and compiler (1–2 GB). Connect the board to its
-**UART** USB-C port with the **UART1/UART2 switch in UART1**; see esp32_ferry's README for the
-details (ports, switch, download mode, watching the log).
+The first build downloads the board's platform and compiler (1–2 GB). In `config.local.h`, set at
+least your Wi-Fi networks, the NOAA station ID and a POSIX time zone rule; the optional features stay
+off until you set them.
+
+Before the first flash:
+
+1. With the board unplugged, slide the **UART1 / UART2** switch on the back to **UART1**. In UART2
+   the computer sees a port but the board never answers ("No serial data received"). Leave the other
+   switches as shipped.
+2. Use a USB-C cable that **carries data** (charge-only cables look the same), plugged into the port
+   labeled **UART**, not the one labeled USB. The board is powered from this cable.
+3. Find the port: on macOS `ls /dev/cu.usb*` (`/dev/cu.usbmodem…`), on Linux `/dev/ttyACM0`, on
+   Windows a COM port in Device Manager.
+
+If the upload can't connect, hold **BOOT**, press and release **RESET**, release **BOOT**, and run it
+again. To watch the board's log: `.venv/bin/pio device monitor -e esp32s3 --port <port>`. Wi-Fi and
+settings problems are also shown on the screen.
+
+The full steps (versions, Linux and Windows notes, checking the connection, what a good first start
+looks like, updating later) are in [CLAUDE.md, "Building and flashing the
+board"](CLAUDE.md#building-and-flashing-the-board).
 
 ## Simulator and tests (macOS)
 

@@ -144,8 +144,218 @@ Simulator frames go to `sim_out/` (git-ignored): `latest.png`, `frames/<local ti
 `index.html`, a viewer that reloads the latest frame. The chat panel can't show embedded local
 images, so link the file for the user instead.
 
-Board setup, the UART1/UART2 switch, the serial port and flashing work exactly as in esp32_ferry's
-README and CLAUDE.md ("Building and flashing the board"); the same pinned toolchain is used here.
+## Building and flashing the board
+
+This section is written so that anyone with the board can fork the repo and build, flash and update
+the firmware on their own computer, alone or with an AI assistant. Follow the steps in order. Every
+command runs from the repository root. The board and the tools are the same as esp32_ferry's, so
+these steps match its CLAUDE.md. Only the settings differ.
+
+The procedure was developed and checked on **macOS** (Intel). The Linux and Windows notes follow the
+tools' documentation but haven't been tried on this project yet.
+
+### The minimum, to build and flash
+
+If you only want to put the firmware on a board (for example, to change the station or the Wi-Fi),
+this is all you need, on the computer the board is plugged into:
+
+1. **Python 3.10+** and **PlatformIO Core**. If `pio --version` already works on your computer, you
+   can use that `pio` in place of `.venv/bin/pio` below (6.2.0 is what was tested). Otherwise:
+   `python3 -m venv .venv && .venv/bin/pip install platformio==6.2.0`.
+2. **The repo**, cloned with git or downloaded as a ZIP.
+3. **`include/config.local.h`**, copied from `include/config.example.h` with your Wi-Fi, station and
+   time zone (step 4 of [One-time setup](#one-time-setup-on-a-new-computer)).
+4. **The board connected** (switch in UART1, data cable in the UART port; see
+   [First-time hardware setup](#first-time-hardware-setup-switch-and-cable)), then
+   `.venv/bin/pio run -e esp32s3 -t upload --upload-port <port>`.
+
+The first build downloads the board's platform, compiler and libraries (1–2 GB, several GB once
+unpacked) into `.pio-core/` and `.pio/` in the repo, even if PlatformIO, Arduino or ESP-IDF is
+already installed elsewhere. That keeps builds the same on every computer. The first build can take
+half an hour on a slow computer; later builds only rebuild what changed. You don't need these to
+flash: git, esptool, a C/C++ compiler for the computer (only for the unit tests and the simulator),
+or Node.js (only for regenerating fonts).
+
+The board doesn't store settings separately. The firmware is one program, built from this code, the
+libraries and your `config.local.h`. So any settings change needs a new build and flash. The tools
+in `.venv/` and `.pio-core/` stay on the computer between updates.
+
+### What gets downloaded, from where, and which version
+
+None of this is committed to the repo. It all downloads into folders that git ignores (`.venv/`,
+`.pio-core/`, `.pio/`). Versions are pinned so a fork builds the same firmware that was tested here
+(checked Dec 28, 2026; see "Keep the firmware's software up to date" under Conventions).
+
+| What | Version | Where it comes from | Where it ends up |
+|---|---|---|---|
+| Python | 3.10 or newer (developed with 3.14) | [python.org](https://www.python.org/downloads/) or your OS | system-wide (you install it) |
+| C/C++ compiler for your computer (only for unit tests and the simulator) | any recent clang or gcc | macOS: Xcode Command Line Tools (`xcode-select --install`); Linux: `build-essential` or `gcc-c++`; Windows: MinGW-w64 (e.g. via MSYS2) | system-wide (you install it) |
+| PlatformIO Core (`pio`) | 6.2.0 | PyPI [`platformio`](https://pypi.org/project/platformio/) | `.venv/` |
+| esptool (only for checks by hand) | 5.7.0 | PyPI [`esptool`](https://pypi.org/project/esptool/) | `.venv/` |
+| ESP32 platform (pioarduino) | 61.04.00 | <https://github.com/pioarduino/platform-espressif32/releases/download/61.04.00/platform-espressif32.zip> (set in `platformio.ini`) | `.pio-core/platforms/espressif32/` |
+| Arduino-ESP32 core (Arduino on ESP-IDF 6) | 4.0.0 | chosen by the platform | `.pio-core/packages/framework-arduinoespressif32/` |
+| Arduino-ESP32 precompiled ESP-IDF libraries | 6.1.1 (sha 051e4c4eb20) | chosen by the platform | `.pio-core/packages/framework-arduinoespressif32-libs/` |
+| Compiler (GCC for Xtensa) | 15.2.0 (2025-12-04 build) | chosen by the platform | `.pio-core/packages/toolchain-xtensa-esp-elf/` |
+| esptool used by the upload | 5.6.0 | chosen by the platform | `.pio-core/packages/tool-esptoolpy/` |
+| LVGL (the screen's graphics library) | 8.4.0 (`~8.4.0`; 9 held back, see Open work) | [PlatformIO registry](https://registry.platformio.org/libraries/lvgl/lvgl) | `.pio/libdeps/<env>/lvgl/` |
+| ArduinoJson | 7.4.3 (`^7.4.2`) | [PlatformIO registry](https://registry.platformio.org/libraries/bblanchon/ArduinoJson) | `.pio/libdeps/<env>/ArduinoJson/` |
+| Unity (unit tests only) | 2.6.1 | PlatformIO registry | `.pio/libdeps/native/Unity/` |
+
+Why pioarduino rather than Espressif's own PlatformIO platform: `platformio/espressif32` still ships
+Arduino-ESP32 2.x. pioarduino packages the current releases, so `platformio.ini` points at a specific
+release zip. Don't use its `stable` URL: it moves, so builds stop being repeatable. There's no
+Waveshare download. The display uses ESP-IDF's `esp_lcd` RGB panel driver (part of the core), with
+the pins and timings from Waveshare's board definition, as in esp32_ferry.
+
+### One-time setup on a new computer
+
+1. **Install Python 3.10+ and git.** Check with `python3 --version` and `git --version`. The unit
+   tests and the simulator also need a C/C++ compiler (see the table); the firmware build doesn't.
+2. **Fork and clone** the repo, then `cd` into it. On **Windows**, clone to a short path such as
+   `C:\esp32_tide`: the toolchain unpacks inside the repo, and deep paths can hit Windows' path
+   length limit.
+3. **Create the project's Python environment** (nothing is installed system-wide):
+   ```bash
+   python3 -m venv .venv
+   .venv/bin/pip install platformio==6.2.0
+   .venv/bin/pip install --only-binary=cryptography esptool==5.7.0   # optional: only for flash-id checks
+   ```
+   `--only-binary=cryptography` makes pip use a prebuilt wheel instead of building it from source
+   (which needs Rust and OpenSSL and usually fails). On **Windows** the paths are `.venv\Scripts\pio`
+   and `.venv\Scripts\esptool`.
+4. **Create your settings file** (it holds your Wi-Fi password, and git ignores it):
+   ```bash
+   cp include/config.example.h include/config.local.h
+   ```
+   Then edit `include/config.local.h`. Every setting is explained in the file and in README.md
+   ("Settings"). The ones you must set:
+   - `CONFIG_WIFI_NETWORKS`: your 2.4 GHz networks (the ESP32-S3 has no 5 GHz) as
+     `{"name", "password"}` pairs. Use `""` for an open network, and keep the backslash at the end of
+     each line.
+   - `CONFIG_STATION_ID`: the NOAA station, from its page on <https://tidesandcurrents.noaa.gov>
+     (e.g. `"9447130"` for Seattle). Subordinate stations (IDs that don't start with a digit, or
+     stations without their own water-level data) work too.
+   - `CONFIG_TIMEZONE`: a POSIX TZ rule such as `"PST8PDT,M3.2.0,M11.1.0"`, not a name like
+     `America/Los_Angeles`. The file lists the US zones.
+
+   Everything else can stay at its default to start with. The optional features (the MSL line,
+   extreme tide badges, the storm surge forecast and the oyster warning) are off until you set
+   them. A missing or half-set setting stops the build with a message naming it
+   (`include/app_settings.h`).
+
+   **Never commit this file or paste its values anywhere.** A built firmware image contains them
+   too, so don't share `.bin` files.
+5. **Download the board's platform and compiler** (this also happens on the first build):
+   ```bash
+   .venv/bin/pio pkg install -e esp32s3
+   ```
+6. **Check that everything works without the board:**
+   ```bash
+   .venv/bin/pio test -e native        # unit tests; all should pass (needs the host compiler)
+   .venv/bin/pio run -e esp32s3        # builds the firmware; ends with [SUCCESS]
+   ```
+
+### First-time hardware setup (switch and cable)
+
+Do this once, before the first flash. Getting the switch and cable right was the hardest part of
+bringing this board up (in esp32_ferry), so follow it exactly.
+
+**What you need:**
+- The Waveshare ESP32-S3-Touch-LCD-7, **touch version** (needed for double tap to fetch).
+- **A USB-C cable that carries data.** Many USB-C cables only carry power and look the same. With a
+  charge-only cable the board powers up, but the computer never sees a serial port.
+- A free USB port. The board takes all its power from this cable.
+
+**The two USB-C ports**, labeled on the board:
+- **UART**: goes through a WCH CH343 USB-serial chip. **Use this one** for flashing, the log and
+  power.
+- **USB**: the ESP32-S3's own USB. **Don't use it.** It shares pins with the CAN bus and didn't show
+  up on the computer at all during bring-up.
+
+**The UART1/UART2 switch**: the small slide switch on the back labeled **UART1 / UART2** ("UART
+selection" on Waveshare's board diagram).
+- It must be in **UART1** for the UART USB-C port to work.
+- In **UART2** the computer still shows a serial port, but the chip never answers: the upload fails
+  with "No serial data received" and the log stays silent. Boards have come from the factory set to
+  UART2.
+- **Leave every other switch and jumper as shipped.**
+
+**Steps:**
+1. Unplug the board before touching the switch.
+2. Slide the **UART1 / UART2** switch to **UART1** (a fingernail or toothpick helps).
+3. Plug the data cable into the port labeled **UART**, then into the computer.
+4. The screen lights up: Waveshare's factory demo on a new board, this firmware on a flashed one.
+5. Check for the serial port (next section). If none appears, try another cable first.
+
+### Connecting the board
+
+1. **Switch in UART1, cable in the UART port.**
+2. **Find the serial port** (the CH343, USB ID 1a86:55d3):
+   - **macOS:** built-in driver; `/dev/cu.usbmodem<serial number>`. List with `ls /dev/cu.usb*`. The
+     name can change between plug-ins or USB ports, so list again if the upload can't find it.
+   - **Linux:** `cdc_acm`; usually `/dev/ttyACM0`. You may need to join the `dialout` (or `uucp`)
+     group and log in again.
+   - **Windows:** a COM port under "Ports (COM & LPT)" in Device Manager. If none appears, install
+     WCH's CH343 driver from <https://www.wch-ic.com/downloads/CH343SER_EXE.html>.
+3. **Check the connection** (optional):
+   ```bash
+   .venv/bin/esptool --port <port> flash-id
+   ```
+   It should report an ESP32-S3, 16 MB flash and 8 MB embedded PSRAM. If it says "No serial data
+   received", put the board into download mode by hand: hold **BOOT**, press and release **RESET**,
+   release **BOOT** (the screen goes dark), and run it again with `--before no-reset`.
+
+### Flashing (installing) the firmware
+
+```bash
+.venv/bin/pio run -e esp32s3 -t upload --upload-port <port>
+```
+
+This builds if needed, writes the board and resets it, and should end with "Hash of data verified"
+and `[SUCCESS]`. No buttons are needed. If it can't connect, use the BOOT/RESET sequence above. If
+the screen stays blank afterwards, press **RESET**. The first flash replaces Waveshare's factory
+demo. To get the demo back, use the firmware on Waveshare's wiki page for the board (or a backup made
+with esptool before the first flash).
+
+**Watching the log** (115200 baud; opening the port resets the board, which is fine):
+
+```bash
+.venv/bin/pio device monitor -e esp32s3 --port <port>     # Ctrl+C to quit
+```
+
+**What a good first start looks like:**
+- Log: `=== Tide chart ===` with the PSRAM size (about 8 MB), `Display ready`, then joining Wi-Fi,
+  the clock being set, the station and its fetches, and `chart drawn in … ms`. After that, a
+  `memory: heap … free (min …), PSRAM … free; screen … frames/s` line once a minute.
+- Screen: the station name (blue while a fetch runs), the date and time at the right, then the
+  chart. The first fetch takes up to about 30 s with every feature on.
+- **Wi-Fi trouble is shown on the screen**, in plain words: no saved network in range, a wrong
+  password, or a network that refused the board, with the board's MAC address for networks that let
+  in only known devices. It keeps trying by itself.
+- **A setting the board can't use** (e.g. a time zone rule it can't read) shows "Settings problem:
+  …" on the screen and in the log, and nothing is fetched. Fix `config.local.h` and flash again.
+
+Include the log when asking for help, but take out anything private first (network names).
+
+### Updating the board later
+
+After changing the code or `include/config.local.h`:
+
+1. `git pull` (or merge from upstream) if you're picking up new code.
+2. `.venv/bin/pio test -e native`: all tests should pass. You can skip this if you changed only
+   `config.local.h` (the tests don't use it).
+3. Connect the board (UART port, switch in UART1).
+4. `.venv/bin/pio run -e esp32s3 -t upload --upload-port <port>`.
+5. Watch the log or the screen to check that it started.
+
+Delete `.venv/` and `.pio-core/` to start fresh; the next build downloads everything again.
+
+### Other targets (not needed for the board)
+
+- **Simulator** (`-e sim`, `-e readme`): macOS only as set up (it links the macOS SDK's curl and
+  zlib). Useful to try settings before flashing; see Commands.
+- **Fonts** (`tools/fonts`): only to change the fonts. Needs Node.js: `npm install && npm run build`
+  there. The generated fonts are committed, so a normal build doesn't need Node.
 
 ## Conventions
 
